@@ -3,7 +3,12 @@ from typing import TypeVar
 from langchain_openrouter import ChatOpenRouter
 from pydantic import BaseModel
 
-from environment import OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_REFERER, OPENROUTER_TITLE
+from environment import (
+    OPENROUTER_API_KEY,
+    OPENROUTER_MODEL,
+    OPENROUTER_REFERER,
+    OPENROUTER_TITLE,
+)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -53,7 +58,9 @@ class GenerativeModel:
             messages.append(("system", system_prompt))
         messages.append(("human", prompt))
 
-        structured_client = self.client.with_structured_output(schema, method="function_calling")
+        structured_client = self.client.with_structured_output(
+            schema, method="function_calling"
+        )
         return schema.model_validate(structured_client.invoke(messages))
 
 

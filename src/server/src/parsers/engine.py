@@ -88,7 +88,9 @@ def chunk_content(content: str, filename: str = "") -> list[dict[str, Any]]:
             continue
 
         # If adding this line exceeds limits, flush first
-        if (current_lines and current_size + line_len > MAX_CHUNK_CHARS) or len(current_lines) >= MAX_CHUNK_LINES:
+        if (current_lines and current_size + line_len > MAX_CHUNK_CHARS) or len(
+            current_lines
+        ) >= MAX_CHUNK_LINES:
             chunks.append(_make_chunk(current_lines, filename, chunks))
             current_lines = []
             current_size = 0
@@ -242,7 +244,9 @@ def _looks_like_multiline_records(
     for g in multi_line_groups:
         all_continuation_lines.extend(g["lines"][1:])
     if all_continuation_lines:
-        continuation_starts = sum(1 for ln in all_continuation_lines if _LOG_RECORD_START_RE.match(ln))
+        continuation_starts = sum(
+            1 for ln in all_continuation_lines if _LOG_RECORD_START_RE.match(ln)
+        )
         # If <20% of continuation lines look like new events, grouping is likely correct
         if continuation_starts / len(all_continuation_lines) < 0.2:
             return True
@@ -389,7 +393,12 @@ def normalize_records(
                 key = k.strip() if k else f"field_{idx}"
                 record[key] = v
             record["raw"] = _reconstruct_csv_row(dialect, row)
-            msg = record.get("message") or record.get("Message") or record.get("msg") or ""
+            msg = (
+                record.get("message")
+                or record.get("Message")
+                or record.get("msg")
+                or ""
+            )
             record["message"] = str(msg).strip() if msg else ""
             records.append(record)
         return records
@@ -406,7 +415,9 @@ def normalize_records(
     # We only group if there are multi-line groups whose first lines look like
     # event starts (timestamps, etc.) AND the content is not JSONL.
     all_lines = [ln for ln in content.splitlines() if ln.strip()]
-    use_multiline = not _looks_like_json_lines(all_lines) and _looks_like_multiline_records(groups, content=content)
+    use_multiline = not _looks_like_json_lines(
+        all_lines
+    ) and _looks_like_multiline_records(groups, content=content)
 
     if use_multiline:
         records = []
@@ -572,7 +583,9 @@ def _collect_xml_context_from_root(
                 continue
 
             has_text = child.text is not None and child.text.strip()
-            has_element_children = any(c.tag not in ("#text", "#comment") for c in child)
+            has_element_children = any(
+                c.tag not in ("#text", "#comment") for c in child
+            )
 
             if has_element_children:
                 # Container — recurse
@@ -667,7 +680,12 @@ def _xml_tag_to_snake(tag: str) -> str:
         if char.isupper():
             if prev_was_lower:
                 result += "_"
-            elif i > 0 and i < len(tag) - 1 and tag[i - 1].isupper() and tag[i + 1].islower():
+            elif (
+                i > 0
+                and i < len(tag) - 1
+                and tag[i - 1].isupper()
+                and tag[i + 1].islower()
+            ):
                 # Transition within an acronym (e.g., RFPower → rf_power).
                 # Previous was uppercase, next is lowercase → insert underscore.
                 # But skip if we already inserted one (handled by prev_was_lower).
@@ -709,7 +727,9 @@ def _try_json_parse(text: str) -> dict[str, Any] | None:
     """Try to parse *text* as a JSON object, with some leniency."""
     # Strip outer quotes if they survived CSV unescaping
     t = text.strip()
-    if (t.startswith('"') and t.endswith('"')) or (t.startswith("'") and t.endswith("'")):
+    if (t.startswith('"') and t.endswith('"')) or (
+        t.startswith("'") and t.endswith("'")
+    ):
         t = t[1:-1]
     if not (t.startswith(("{", "["))):
         return None
@@ -784,7 +804,11 @@ def _detect_delimiter(line: str) -> str:
     """Detect CSV delimiter."""
     delimiters = [",", "\t", "|", ";"]
     counts = {d: line.count(d) for d in delimiters}
-    return max(counts, key=lambda delimiter: counts[delimiter]) if max(counts.values()) > 0 else ","
+    return (
+        max(counts, key=lambda delimiter: counts[delimiter])
+        if max(counts.values()) > 0
+        else ","
+    )
 
 
 # ── Embedded content enrichment (cross-format) ──────────────────────────
@@ -874,9 +898,17 @@ def _extract_child_tables(
 
             for item in value:
                 if isinstance(item, dict):
-                    _extract_child_tables(item, filename, child_tables, parent_id, table_key)
+                    _extract_child_tables(
+                        item, filename, child_tables, parent_id, table_key
+                    )
         elif isinstance(value, dict):
-            _extract_child_tables(value, filename, child_tables, parent_id, f"{path}_{key}" if path else key)
+            _extract_child_tables(
+                value,
+                filename,
+                child_tables,
+                parent_id,
+                f"{path}_{key}" if path else key,
+            )
 
 
 def _parse_embedded_json(cell: str) -> dict[str, Any] | None:
@@ -884,7 +916,9 @@ def _parse_embedded_json(cell: str) -> dict[str, Any] | None:
     cell = cell.strip()
     if not cell:
         return None
-    if (cell.startswith('"') and cell.endswith('"')) or (cell.startswith("'") and cell.endswith("'")):
+    if (cell.startswith('"') and cell.endswith('"')) or (
+        cell.startswith("'") and cell.endswith("'")
+    ):
         cell = cell[1:-1]
     cell = cell.replace('""', '"')
     cell = cell.strip()
@@ -951,7 +985,9 @@ _LAMBDA_REPORT_RE = re.compile(
     r"Memory\s+Size:\s*(\d+)\s+MB\s+"
     r"Max\s+Memory\s+Used:\s*(\d+)\s+MB"
 )
-_LAMBDA_XRAY_RE = re.compile(r"XRAY\s+TraceId:\s*(\S+)\s+SegmentId:\s*(\S+)\s+Sampled:\s*(\S+)")
+_LAMBDA_XRAY_RE = re.compile(
+    r"XRAY\s+TraceId:\s*(\S+)\s+SegmentId:\s*(\S+)\s+Sampled:\s*(\S+)"
+)
 
 
 def _parse_lambda_lifecycle(cell: str) -> dict[str, Any] | None:
@@ -961,7 +997,12 @@ def _parse_lambda_lifecycle(cell: str) -> dict[str, Any] | None:
         return None
     m = _LAMBDA_START_RE.match(cell)
     if m:
-        return {"event_type": "START", "request_id": m.group(1), "version": m.group(2), "message": cell[:500]}
+        return {
+            "event_type": "START",
+            "request_id": m.group(1),
+            "version": m.group(2),
+            "message": cell[:500],
+        }
     m = _LAMBDA_END_RE.match(cell)
     if m:
         return {"event_type": "END", "request_id": m.group(1), "message": cell[:500]}
@@ -1048,7 +1089,10 @@ def _enrich_row_fields(
     Returns enrichment stats dict with keys: enriched_count, lifecycle_count.
     """
     # Skip enrichment for rows that already have structured XML/container fields
-    if any(field in row for field in ("temperature", "pressure", "rf_power", "tool_id", "chamber")):
+    if any(
+        field in row
+        for field in ("temperature", "pressure", "rf_power", "tool_id", "chamber")
+    ):
         return {"enriched_count": 0, "lifecycle_count": 0}
     if candidate_fields is None:
         candidate_fields = ["message", "raw"]
@@ -1156,7 +1200,9 @@ def _add_to_collect(value: Any, col_map: dict[str, set[Any]], key: str) -> None:
     """Add *value* to *col_map[key]* set, converting unhashable types."""
     if value is not None:
         if isinstance(value, (dict, list)):
-            col_map.setdefault(key, set()).add(json.dumps(value, ensure_ascii=True, default=str))
+            col_map.setdefault(key, set()).add(
+                json.dumps(value, ensure_ascii=True, default=str)
+            )
         else:
             col_map.setdefault(key, set()).add(value)
 
@@ -1193,13 +1239,17 @@ def _promote_common_fields_from_extra(row: dict[str, Any]) -> None:
     promoted = False
     for key in list(extra_dict.keys()):
         # Only promote if the row doesn't already carry a meaningful value.
-        if key in COMMON_COLUMNS and (key not in row or row[key] is None or row[key] == "" or row[key] == "null"):
+        if key in COMMON_COLUMNS and (
+            key not in row or row[key] is None or row[key] == "" or row[key] == "null"
+        ):
             row[key] = extra_dict.pop(key)
             promoted = True
 
     if promoted:
         if extra_dict:
-            row["extra"] = json.dumps(extra_dict, ensure_ascii=True, default=str, sort_keys=True)
+            row["extra"] = json.dumps(
+                extra_dict, ensure_ascii=True, default=str, sort_keys=True
+            )
         else:
             row["extra"] = "{}"
 
@@ -1254,7 +1304,9 @@ def _apply_sparsity_control(rows: list[dict[str, Any]]) -> list[ColumnDefinition
             else:
                 existing = {}
             existing.update(demoted)
-            row["extra"] = json.dumps(existing, ensure_ascii=True, default=str, sort_keys=True)
+            row["extra"] = json.dumps(
+                existing, ensure_ascii=True, default=str, sort_keys=True
+            )
 
     # Build column definitions
     columns = _build_columns(kept_cols, rows)
@@ -1304,7 +1356,9 @@ def _value_matches_sql_type(value: Any, sql_type: str) -> bool:
     return True
 
 
-def _compute_row_completeness(rows: list[dict[str, Any]], columns: list[ColumnDefinition]) -> float:
+def _compute_row_completeness(
+    rows: list[dict[str, Any]], columns: list[ColumnDefinition]
+) -> float:
     """Fraction of non-baseline, non-null cells across all rows.
 
     Measures how completely the extracted rows populate the schema columns.
@@ -1312,7 +1366,9 @@ def _compute_row_completeness(rows: list[dict[str, Any]], columns: list[ColumnDe
     if not rows or not columns:
         return 0.0
     baseline_names = BASELINE_COLUMN_NAMES
-    schema_cols = [c for c in columns if c.name not in baseline_names and c.name != "extra"]
+    schema_cols = [
+        c for c in columns if c.name not in baseline_names and c.name != "extra"
+    ]
     if not schema_cols:
         return 1.0  # no extra columns to judge
     total_cells = len(rows) * len(schema_cols)
@@ -1325,7 +1381,9 @@ def _compute_row_completeness(rows: list[dict[str, Any]], columns: list[ColumnDe
     return filled / total_cells if total_cells > 0 else 0.0
 
 
-def _compute_type_conformity(rows: list[dict[str, Any]], columns: list[ColumnDefinition]) -> float:
+def _compute_type_conformity(
+    rows: list[dict[str, Any]], columns: list[ColumnDefinition]
+) -> float:
     """Fraction of non-null cells whose values match their declared SQL type.
 
     Measures type-correctness of extracted data.
@@ -1333,7 +1391,9 @@ def _compute_type_conformity(rows: list[dict[str, Any]], columns: list[ColumnDef
     if not rows or not columns:
         return 0.0
     baseline_names = BASELINE_COLUMN_NAMES
-    schema_cols = [c for c in columns if c.name not in baseline_names and c.name != "extra"]
+    schema_cols = [
+        c for c in columns if c.name not in baseline_names and c.name != "extra"
+    ]
     if not schema_cols:
         return 1.0
     total = 0
@@ -1393,7 +1453,9 @@ def _compute_parser_confidence(
         return 0.0, {}
 
     total_batches = successful_batch_count + failed_batch_count
-    batch_success_rate = successful_batch_count / total_batches if total_batches > 0 else 0.0
+    batch_success_rate = (
+        successful_batch_count / total_batches if total_batches > 0 else 0.0
+    )
 
     total_extracted = rows_from_ai + rows_from_fallback
     fallback_rate = rows_from_fallback / total_extracted if total_extracted > 0 else 0.0
@@ -1439,24 +1501,37 @@ def _compute_raw_fallback_confidence(rows: list[dict[str, Any]]) -> float:
     # Count enriched fields per row
     enriched_counts = []
     for row in rows:
-        enriched = set(row.keys()) - BASELINE_COLUMN_NAMES - {"source", "message", "source_line"}
+        enriched = (
+            set(row.keys())
+            - BASELINE_COLUMN_NAMES
+            - {"source", "message", "source_line"}
+        )
         enriched_counts.append(len(enriched))
-    avg_enriched = sum(enriched_counts) / len(enriched_counts) if enriched_counts else 0.0
+    avg_enriched = (
+        sum(enriched_counts) / len(enriched_counts) if enriched_counts else 0.0
+    )
 
     # Timestamp success
     from parsers.normalization import parse_timestamp
 
-    ts_success = sum(1 for r in rows if r.get("timestamp") and parse_timestamp(r.get("timestamp")))
+    ts_success = sum(
+        1 for r in rows if r.get("timestamp") and parse_timestamp(r.get("timestamp"))
+    )
     ts_rate = ts_success / len(rows)
 
     # Enrichment rate: fraction of rows with at least one enriched field
-    enrichment_rate = sum(1 for c in enriched_counts if c > 0) / len(rows) if rows else 0.0
+    enrichment_rate = (
+        sum(1 for c in enriched_counts if c > 0) / len(rows) if rows else 0.0
+    )
 
     # Normalized enrichment score (cap at 5 enriched fields = max score)
     enrichment_score = min(avg_enriched / 5.0, 1.0)
 
     confidence = (
-        0.35 * enrichment_rate + 0.30 * enrichment_score + 0.25 * ts_rate + 0.10 * (1.0 if avg_enriched > 0 else 0.0)
+        0.35 * enrichment_rate
+        + 0.30 * enrichment_score
+        + 0.25 * ts_rate
+        + 0.10 * (1.0 if avg_enriched > 0 else 0.0)
     )
 
     return _clamp_confidence(confidence)
@@ -1547,7 +1622,9 @@ class UniversalAIParser(ParserPipeline):
                         sr[k] = v
                 sample_records.append(sr)
 
-            schema_plan = llm.discover_schema_from_records(sample_records, filename=filename)
+            schema_plan = llm.discover_schema_from_records(
+                sample_records, filename=filename
+            )
         except Exception as e:
             logger.exception("engine operation failed")
             logger.debug("AI schema discovery failed: %s", e)
@@ -1572,10 +1649,19 @@ class UniversalAIParser(ParserPipeline):
         for col in columns_plan:
             safe_name = sanitize_identifier(col.name)
             if safe_name and safe_name not in seen_names:
-                valid_sql_types = {"TEXT", "INTEGER", "BIGINT", "FLOAT", "BOOLEAN", "DATETIME"}
+                valid_sql_types = {
+                    "TEXT",
+                    "INTEGER",
+                    "BIGINT",
+                    "FLOAT",
+                    "BOOLEAN",
+                    "DATETIME",
+                }
                 col_def = ColumnDefinition(
                     name=safe_name,
-                    sql_type=col.type.upper() if col.type.upper() in valid_sql_types else "TEXT",
+                    sql_type=col.type.upper()
+                    if col.type.upper() in valid_sql_types
+                    else "TEXT",
                     description=col.description or "",
                     nullable=col.nullable,
                 )
@@ -1606,7 +1692,9 @@ class UniversalAIParser(ParserPipeline):
                     )
                 except Exception as e:
                     logger.exception("engine operation failed")
-                    logger.debug("AI extraction failed for batch %d: %s", batch_count, e)
+                    logger.debug(
+                        "AI extraction failed for batch %d: %s", batch_count, e
+                    )
                     batch = None
 
                 if batch and batch.rows:
@@ -1623,7 +1711,11 @@ class UniversalAIParser(ParserPipeline):
                                 for rec in batch_records:
                                     if rec.get("record_index") == rec_idx:
                                         for k, v in rec.items():
-                                            if k not in row_data and k not in ("raw", "source", "record_index"):
+                                            if k not in row_data and k not in (
+                                                "raw",
+                                                "source",
+                                                "record_index",
+                                            ):
                                                 row_data[k] = v
                                         break
                             _enrich_row_fields(row_data)
@@ -1647,7 +1739,12 @@ class UniversalAIParser(ParserPipeline):
                             row_data["log_level"] = level
                         # Copy enriched payload fields
                         for k, v in rec.items():
-                            if k not in row_data and k not in ("raw", "source", "record_index", "message"):
+                            if k not in row_data and k not in (
+                                "raw",
+                                "source",
+                                "record_index",
+                                "message",
+                            ):
                                 row_data[k] = v
                         _enrich_row_fields(row_data)
                         all_rows.append(row_data)
@@ -1668,7 +1765,12 @@ class UniversalAIParser(ParserPipeline):
                 if level is not None:
                     row_data["log_level"] = level
                 for k, v in rec.items():
-                    if k not in row_data and k not in ("raw", "source", "record_index", "message"):
+                    if k not in row_data and k not in (
+                        "raw",
+                        "source",
+                        "record_index",
+                        "message",
+                    ):
                         row_data[k] = v
                 _enrich_row_fields(row_data)
                 all_rows.append(row_data)
@@ -1681,7 +1783,11 @@ class UniversalAIParser(ParserPipeline):
         # ── 7. Group rows by extra similarity ───────────────────────
         all_rows = group_rows_by_extra(all_rows)
 
-        llm_average_confidence = round(sum(llm_confidences) / len(llm_confidences), 4) if llm_confidences else 0.0
+        llm_average_confidence = (
+            round(sum(llm_confidences) / len(llm_confidences), 4)
+            if llm_confidences
+            else 0.0
+        )
 
         diag.batch_count = batch_count
         diag.total_rows = len(all_rows)
@@ -1802,7 +1908,9 @@ class RawIngestFallbackParser(ParserPipeline):
                     raw,
                 )
                 if ts_match:
-                    row["timestamp"] = normalize_iso_timestamp(ts_match.group(1)) or ts_match.group(1)
+                    row["timestamp"] = normalize_iso_timestamp(
+                        ts_match.group(1)
+                    ) or ts_match.group(1)
 
                 all_rows.append(row)
                 _collect_columns(row, all_columns)
@@ -1823,12 +1931,21 @@ class RawIngestFallbackParser(ParserPipeline):
         final_confidence = _compute_raw_fallback_confidence(all_rows)
         # Track enrichment stats in diagnostics
         enriched_count = sum(
-            1 for r in all_rows if len(set(r.keys()) - BASELINE_COLUMN_NAMES - {"source", "message", "source_line"}) > 0
+            1
+            for r in all_rows
+            if len(
+                set(r.keys())
+                - BASELINE_COLUMN_NAMES
+                - {"source", "message", "source_line"}
+            )
+            > 0
         )
 
         table_def = TableDefinition(
             table_name=table_name,
-            display_name=make_display_name("raw_ingest", None, file_inputs[0].filename if file_inputs else "data"),
+            display_name=make_display_name(
+                "raw_ingest", None, file_inputs[0].filename if file_inputs else "data"
+            ),
             columns=columns,
             ddl=build_ddl(table_name, columns),
         )
@@ -1842,7 +1959,9 @@ class RawIngestFallbackParser(ParserPipeline):
             diagnostics={
                 "row_counts": {table_name: len(all_rows)},
                 "enriched_row_count": enriched_count,
-                "timestamp_success_rate": round(_compute_timestamp_success(all_rows), 4),
+                "timestamp_success_rate": round(
+                    _compute_timestamp_success(all_rows), 4
+                ),
                 "confidence_formula_version": CONFIDENCE_FORMULA_VERSION,
             },
         )
@@ -2059,7 +2178,11 @@ class BinaryFileParser(ParserPipeline):
 
         table_def = TableDefinition(
             table_name=table_name,
-            display_name=make_display_name(self.parser_key, None, file_inputs[0].filename if file_inputs else "binary"),
+            display_name=make_display_name(
+                self.parser_key,
+                None,
+                file_inputs[0].filename if file_inputs else "binary",
+            ),
             columns=columns,
             ddl=build_ddl(table_name, columns),
         )

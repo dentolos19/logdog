@@ -66,8 +66,18 @@ def get_dashboard_stats(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    log_group_count = database.query(func.count(LogGroup.id)).filter(LogGroup.user_id == current_user.id).scalar() or 0
-    total_files = database.query(func.count(LogFile.id)).filter(LogFile.user_id == current_user.id).scalar() or 0
+    log_group_count = (
+        database.query(func.count(LogGroup.id))
+        .filter(LogGroup.user_id == current_user.id)
+        .scalar()
+        or 0
+    )
+    total_files = (
+        database.query(func.count(LogFile.id))
+        .filter(LogFile.user_id == current_user.id)
+        .scalar()
+        or 0
+    )
 
     queued = 0
     processing = 0
@@ -105,7 +115,9 @@ def get_dashboard_stats(
         elif status == "failed":
             failed += 1
 
-    avg_parser_confidence = round(confidence_sum / confidence_count, 2) if confidence_count > 0 else None
+    avg_parser_confidence = (
+        round(confidence_sum / confidence_count, 2) if confidence_count > 0 else None
+    )
 
     file_format_counts: Counter[str] = Counter()
     file_assets = (
@@ -119,7 +131,10 @@ def get_dashboard_stats(
         ext = os.path.splitext(name)[1].lower() or "unknown"
         file_format_counts[ext] += 1
 
-    format_distribution = [FormatCount(format=fmt, count=cnt) for fmt, cnt in file_format_counts.most_common()]
+    format_distribution = [
+        FormatCount(format=fmt, count=cnt)
+        for fmt, cnt in file_format_counts.most_common()
+    ]
 
     return DashboardStatsResponse(
         log_group_count=log_group_count,

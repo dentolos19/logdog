@@ -34,7 +34,12 @@ def upgrade_main() -> None:
         sa.Column("size", sa.Integer(), nullable=False),
         sa.Column("type", sa.String(), nullable=False),
         sa.Column("hash", sa.String(length=64), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_assets_hash"), "assets", ["hash"], unique=False)
@@ -44,7 +49,12 @@ def upgrade_main() -> None:
         sa.Column("id", sa.UUID(), nullable=False),
         sa.Column("email", sa.String(), nullable=False),
         sa.Column("password", sa.String(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_users_email"), "users", ["email"], unique=True)
@@ -55,7 +65,12 @@ def upgrade_main() -> None:
         sa.Column("user_id", sa.UUID(), nullable=False),
         sa.Column("name", sa.String(), nullable=False),
         sa.Column("profile_name", sa.String(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(
             ["user_id"],
             ["users.id"],
@@ -69,7 +84,12 @@ def upgrade_main() -> None:
         sa.Column("user_id", sa.UUID(), nullable=False),
         sa.Column("asset_id", sa.UUID(), nullable=False),
         sa.Column("group_id", sa.UUID(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(
             ["asset_id"],
             ["assets.id"],
@@ -89,7 +109,12 @@ def upgrade_main() -> None:
         sa.Column("role", sa.String(), nullable=False),
         sa.Column("content", sa.String(), nullable=False),
         sa.Column("payload", sa.String(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["group_id"], ["log_groups.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -99,11 +124,18 @@ def upgrade_main() -> None:
         sa.Column("id", sa.UUID(), nullable=False),
         sa.Column("group_id", sa.UUID(), nullable=False),
         sa.Column("content", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["group_id"], ["log_groups.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_log_reports_group_id"), "log_reports", ["group_id"], unique=False)
+    op.create_index(
+        op.f("ix_log_reports_group_id"), "log_reports", ["group_id"], unique=False
+    )
     op.create_index(op.f("ix_log_reports_id"), "log_reports", ["id"], unique=False)
     op.create_table(
         "log_table_summaries",
@@ -111,12 +143,24 @@ def upgrade_main() -> None:
         sa.Column("group_id", sa.UUID(), nullable=False),
         sa.Column("table_name", sa.String(), nullable=False),
         sa.Column("content", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["group_id"], ["log_groups.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_log_table_summaries_group_id"), "log_table_summaries", ["group_id"], unique=False)
-    op.create_index(op.f("ix_log_table_summaries_id"), "log_table_summaries", ["id"], unique=False)
+    op.create_index(
+        op.f("ix_log_table_summaries_group_id"),
+        "log_table_summaries",
+        ["group_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_log_table_summaries_id"), "log_table_summaries", ["id"], unique=False
+    )
     op.create_table(
         "log_tables",
         sa.Column("id", sa.UUID(), nullable=False),
@@ -124,7 +168,12 @@ def upgrade_main() -> None:
         sa.Column("name", sa.String(), nullable=False),
         sa.Column("table", sa.String(), nullable=False),
         sa.Column("schema", sa.String(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["group_id"], ["log_groups.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -138,14 +187,28 @@ def upgrade_main() -> None:
         sa.Column("classification", sa.Text(), nullable=True),
         sa.Column("result", sa.Text(), nullable=True),
         sa.Column("error", sa.Text(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.ForeignKeyConstraint(["file_id"], ["log_files.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["group_id"], ["log_groups.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_log_processes_file_id"), "log_processes", ["file_id"], unique=False)
-    op.create_index(op.f("ix_log_processes_group_id"), "log_processes", ["group_id"], unique=False)
+    op.create_index(
+        op.f("ix_log_processes_file_id"), "log_processes", ["file_id"], unique=False
+    )
+    op.create_index(
+        op.f("ix_log_processes_group_id"), "log_processes", ["group_id"], unique=False
+    )
     op.create_index(op.f("ix_log_processes_id"), "log_processes", ["id"], unique=False)
     # ### end Alembic commands ###
 
@@ -159,7 +222,9 @@ def downgrade_main() -> None:
     op.drop_index(op.f("ix_log_tables_id"), table_name="log_tables")
     op.drop_table("log_tables")
     op.drop_index(op.f("ix_log_table_summaries_id"), table_name="log_table_summaries")
-    op.drop_index(op.f("ix_log_table_summaries_group_id"), table_name="log_table_summaries")
+    op.drop_index(
+        op.f("ix_log_table_summaries_group_id"), table_name="log_table_summaries"
+    )
     op.drop_table("log_table_summaries")
     op.drop_index(op.f("ix_log_reports_id"), table_name="log_reports")
     op.drop_index(op.f("ix_log_reports_group_id"), table_name="log_reports")
@@ -185,7 +250,12 @@ def upgrade_swarm() -> None:
         "tables",
         sa.Column("table_name", sa.String(), nullable=False),
         sa.Column("schema_json", sa.Text(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.PrimaryKeyConstraint("table_name"),
     )
     # ### end Alembic commands ###

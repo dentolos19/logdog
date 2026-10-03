@@ -61,18 +61,29 @@ PARSE_JOB_EXECUTOR = ThreadPoolExecutor(
     thread_name_prefix="logdog-parse-job",
 )
 
-MAX_STORED_PROCESS_RECORDS_PER_TABLE = int(os.environ.get("LOGDOG_MAX_STORED_PROCESS_RECORDS_PER_TABLE", "1000"))
+MAX_STORED_PROCESS_RECORDS_PER_TABLE = int(
+    os.environ.get("LOGDOG_MAX_STORED_PROCESS_RECORDS_PER_TABLE", "1000")
+)
 MAX_ARCHIVE_DEPTH = int(os.environ.get("LOGDOG_MAX_ARCHIVE_DEPTH", "2"))
 MAX_ARCHIVE_MEMBERS = int(os.environ.get("LOGDOG_MAX_ARCHIVE_MEMBERS", "100"))
-MAX_ARCHIVE_MEMBER_SIZE = int(os.environ.get("LOGDOG_MAX_ARCHIVE_MEMBER_SIZE", str(10 * 1024 * 1024)))
-MAX_ARCHIVE_TOTAL_SIZE = int(os.environ.get("LOGDOG_MAX_ARCHIVE_TOTAL_SIZE", str(50 * 1024 * 1024)))
+MAX_ARCHIVE_MEMBER_SIZE = int(
+    os.environ.get("LOGDOG_MAX_ARCHIVE_MEMBER_SIZE", str(10 * 1024 * 1024))
+)
+MAX_ARCHIVE_TOTAL_SIZE = int(
+    os.environ.get("LOGDOG_MAX_ARCHIVE_TOTAL_SIZE", str(50 * 1024 * 1024))
+)
 MAX_XLSX_ROWS_PER_SHEET = int(os.environ.get("LOGDOG_MAX_XLSX_ROWS_PER_SHEET", "10000"))
-MAX_XLSX_CELLS_PER_SHEET = int(os.environ.get("LOGDOG_MAX_XLSX_CELLS_PER_SHEET", "200000"))
+MAX_XLSX_CELLS_PER_SHEET = int(
+    os.environ.get("LOGDOG_MAX_XLSX_CELLS_PER_SHEET", "200000")
+)
 
 
 def register_pipelines() -> None:
     ParserRegistry.discover(force=True)
-    logger.info("Parser pipelines registered: %s", ", ".join(sorted(ParserRegistry.registered_keys())))
+    logger.info(
+        "Parser pipelines registered: %s",
+        ", ".join(sorted(ParserRegistry.registered_keys())),
+    )
 
 
 def create_process(
@@ -89,9 +100,9 @@ def create_process(
 
         classification_json: str | None = None
         if file_inputs:
-            classification = LogPreprocessorService(table_name="logs", profile_name=group.profile_name).classify(
-                file_inputs
-            )
+            classification = LogPreprocessorService(
+                table_name="logs", profile_name=group.profile_name
+            ).classify(file_inputs)
             classification_json = classification.model_dump_json()
 
         process = LogProcess(
@@ -135,7 +146,11 @@ def enqueue_process(
 def mark_process_failed(process_id: str, group_id: str, message: str) -> None:
     db = SessionLocal()
     try:
-        process = db.query(LogProcess).filter_by(id=_uuid_or_raw(process_id), group_id=_uuid_or_raw(group_id)).first()
+        process = (
+            db.query(LogProcess)
+            .filter_by(id=_uuid_or_raw(process_id), group_id=_uuid_or_raw(group_id))
+            .first()
+        )
         _fail(db=db, process=process, message=message)
     finally:
         db.close()
@@ -155,13 +170,22 @@ def orchestrate_files(
 
         group = db.query(LogGroup).filter_by(id=_uuid_or_raw(group_id)).first()
         profile_name = group.profile_name if group is not None else "default"
-        preprocessor = LogPreprocessorService(table_name="logs", use_llm=use_llm, profile_name=profile_name)
+        preprocessor = LogPreprocessorService(
+            table_name="logs", use_llm=use_llm, profile_name=profile_name
+        )
         classification = preprocessor.classify(file_inputs)
 
-        pipeline_result = _parse_and_merge(file_inputs=file_inputs, classification=classification)
+        pipeline_result = _parse_and_merge(
+            file_inputs=file_inputs, classification=classification
+        )
 
         if persist:
-            _persist_artifacts(db=db, megabase_db=megabase_db, group_id=group_id, result=pipeline_result)
+            _persist_artifacts(
+                db=db,
+                megabase_db=megabase_db,
+                group_id=group_id,
+                result=pipeline_result,
+            )
 
         return pipeline_result
     finally:
@@ -182,9 +206,15 @@ def run_parse_job(
         init_megabase(megabase_db)
         register_pipelines()
 
-        process = db.query(LogProcess).filter_by(id=_uuid_or_raw(process_id), group_id=_uuid_or_raw(group_id)).first()
+        process = (
+            db.query(LogProcess)
+            .filter_by(id=_uuid_or_raw(process_id), group_id=_uuid_or_raw(group_id))
+            .first()
+        )
         if process is None:
-            logger.error("run_parse_job: process %s not found for group %s", process_id, group_id)
+            logger.error(
+                "run_parse_job: process %s not found for group %s", process_id, group_id
+            )
             return
 
         process.status = "processing"
@@ -204,17 +234,27 @@ def run_parse_job(
             _fail(db, process, "No file inputs available to parse.")
             return
 
-        preprocessor = LogPreprocessorService(table_name="logs", use_llm=True, profile_name=profile_name)
+        preprocessor = LogPreprocessorService(
+            table_name="logs", use_llm=True, profile_name=profile_name
+        )
         classification = preprocessor.classify(file_inputs)
         process.classification = classification.model_dump_json()
         db.commit()
 
-        pipeline_result = _parse_and_merge(file_inputs=file_inputs, classification=classification)
+        pipeline_result = _parse_and_merge(
+            file_inputs=file_inputs, classification=classification
+        )
         if not pipeline_result.table_definitions:
-            _fail(db, process, "; ".join(pipeline_result.warnings) or "No tables were produced.")
+            _fail(
+                db,
+                process,
+                "; ".join(pipeline_result.warnings) or "No tables were produced.",
+            )
             return
 
-        _persist_artifacts(db=db, megabase_db=megabase_db, group_id=group_id, result=pipeline_result)
+        _persist_artifacts(
+            db=db, megabase_db=megabase_db, group_id=group_id, result=pipeline_result
+        )
 
         safe_result = _make_json_safe_pipeline_result(pipeline_result)
         process.result = json.dumps(safe_result, ensure_ascii=True, default=str)
@@ -257,12 +297,17 @@ def _resolve_file_inputs(
     for file_row in file_rows:
         asset = db.query(Asset).filter_by(id=file_row.asset_id).first()
         if asset is None:
-            logger.warning("Skipping log_file %s because linked asset is missing.", file_row.id)
+            logger.warning(
+                "Skipping log_file %s because linked asset is missing.", file_row.id
+            )
             continue
 
         raw_bytes = download_file(file_row.asset_id, db=db)
         if raw_bytes is None:
-            logger.warning("Skipping file %s because storage payload could not be downloaded.", asset.name)
+            logger.warning(
+                "Skipping file %s because storage payload could not be downloaded.",
+                asset.name,
+            )
             continue
 
         decoded_members = _decode_payload(asset.name, raw_bytes)
@@ -329,7 +374,8 @@ def _is_hex_dump(raw_bytes: bytes) -> bool:
         for line in lines:
             parts = line.split()
             if len(parts) >= 2 and all(
-                len(p) == 2 and all(c in "0123456789abcdefABCDEF" for c in p) for p in parts[:8]
+                len(p) == 2 and all(c in "0123456789abcdefABCDEF" for c in p)
+                for p in parts[:8]
             ):
                 hex_lines += 1
         return hex_lines >= 3
@@ -361,7 +407,9 @@ def _decode_hex_dump(raw_bytes: bytes) -> str:
         return raw_bytes.decode("utf-8", errors="ignore")
 
 
-def _decode_payload(filename: str, raw_bytes: bytes, *, depth: int = 0) -> list[FileInput]:
+def _decode_payload(
+    filename: str, raw_bytes: bytes, *, depth: int = 0
+) -> list[FileInput]:
     """Decode *raw_bytes* into one or more ``FileInput`` objects.
 
     Spreadsheet workbooks are converted into per-sheet CSV-like text inputs.
@@ -382,7 +430,9 @@ def _decode_payload(filename: str, raw_bytes: bytes, *, depth: int = 0) -> list[
         expanded: list[FileInput] = []
         for member_name, member_bytes in archive_members:
             synthetic_name = f"{filename}:{member_name}"
-            expanded.extend(_decode_payload(synthetic_name, member_bytes, depth=depth + 1))
+            expanded.extend(
+                _decode_payload(synthetic_name, member_bytes, depth=depth + 1)
+            )
         return expanded
     return [_decode_payload_to_file_input(filename, raw_bytes)]
 
@@ -401,7 +451,9 @@ def _decode_xlsx_payload(filename: str, raw_bytes: bytes) -> list[FileInput]:
     try:
         from openpyxl import load_workbook
     except Exception as error:  # noqa: BLE001
-        logger.warning("openpyxl is unavailable; cannot decode workbook %s: %s", filename, error)
+        logger.warning(
+            "openpyxl is unavailable; cannot decode workbook %s: %s", filename, error
+        )
         return []
 
     try:
@@ -418,13 +470,17 @@ def _decode_xlsx_payload(filename: str, raw_bytes: bytes) -> list[FileInput]:
             for index, row in enumerate(worksheet.iter_rows(values_only=True), start=1):
                 if index > MAX_XLSX_ROWS_PER_SHEET:
                     logger.warning(
-                        "Workbook sheet %s was truncated at %d rows", worksheet.title, MAX_XLSX_ROWS_PER_SHEET
+                        "Workbook sheet %s was truncated at %d rows",
+                        worksheet.title,
+                        MAX_XLSX_ROWS_PER_SHEET,
                     )
                     break
                 cell_count += len(row)
                 if cell_count > MAX_XLSX_CELLS_PER_SHEET:
                     logger.warning(
-                        "Workbook sheet %s was truncated at %d cells", worksheet.title, MAX_XLSX_CELLS_PER_SHEET
+                        "Workbook sheet %s was truncated at %d cells",
+                        worksheet.title,
+                        MAX_XLSX_CELLS_PER_SHEET,
                     )
                     break
                 rows.append(row)
@@ -463,11 +519,15 @@ def _looks_like_xlsx(filename: str, raw_bytes: bytes) -> bool:
             names = set(zf.namelist())
     except zipfile.BadZipFile:
         return False
-    return "[Content_Types].xml" in names and any(name.startswith("xl/") for name in names)
+    return "[Content_Types].xml" in names and any(
+        name.startswith("xl/") for name in names
+    )
 
 
 def _trim_empty_xlsx_rows(rows: list[tuple[Any, ...]]) -> list[list[Any]]:
-    non_empty_rows = [list(row) for row in rows if any(_xlsx_cell_has_value(value) for value in row)]
+    non_empty_rows = [
+        list(row) for row in rows if any(_xlsx_cell_has_value(value) for value in row)
+    ]
     if not non_empty_rows:
         return []
 
@@ -502,11 +562,16 @@ def _serialize_xlsx_cell(value: Any) -> Any:
     return value
 
 
-def _extract_archive_members(filename: str, raw_bytes: bytes) -> list[tuple[str, bytes]]:
+def _extract_archive_members(
+    filename: str, raw_bytes: bytes
+) -> list[tuple[str, bytes]]:
     total_size = 0
 
     def can_accept_member(size: int) -> bool:
-        return size <= MAX_ARCHIVE_MEMBER_SIZE and total_size + size <= MAX_ARCHIVE_TOTAL_SIZE
+        return (
+            size <= MAX_ARCHIVE_MEMBER_SIZE
+            and total_size + size <= MAX_ARCHIVE_TOTAL_SIZE
+        )
 
     if raw_bytes.startswith(b"PK\x03\x04"):
         with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
@@ -534,7 +599,11 @@ def _extract_archive_members(filename: str, raw_bytes: bytes) -> list[tuple[str,
                     break
                 output.write(chunk)
         decompressed = output.getvalue()[:MAX_ARCHIVE_MEMBER_SIZE]
-        base_name = filename[:-3] if filename.lower().endswith(".gz") else f"{filename}.decompressed"
+        base_name = (
+            filename[:-3]
+            if filename.lower().endswith(".gz")
+            else f"{filename}.decompressed"
+        )
         return [(base_name, decompressed)]
 
     if len(raw_bytes) > 262 and raw_bytes[257:262] == b"ustar":
@@ -574,7 +643,9 @@ def _make_json_safe_pipeline_result(result: ParserPipelineResult) -> dict[str, A
     for table_name, records in data.get("records", {}).items():
         original_count = len(records)
         if original_count > MAX_STORED_PROCESS_RECORDS_PER_TABLE:
-            data.setdefault("diagnostics", {}).setdefault("truncated_records", {})[table_name] = {
+            data.setdefault("diagnostics", {}).setdefault("truncated_records", {})[
+                table_name
+            ] = {
                 "stored": MAX_STORED_PROCESS_RECORDS_PER_TABLE,
                 "total": original_count,
             }
@@ -652,8 +723,12 @@ def _parse_and_merge(
             "diagnostics": result.diagnostics or {},
         }
         merged_diagnostics["parser_runs"].append(parser_run)
-        parser_bucket = merged_diagnostics["parsers"].setdefault(result.parser_key, {"runs": []})
-        if isinstance(parser_bucket, dict) and isinstance(parser_bucket.get("runs"), list):
+        parser_bucket = merged_diagnostics["parsers"].setdefault(
+            result.parser_key, {"runs": []}
+        )
+        if isinstance(parser_bucket, dict) and isinstance(
+            parser_bucket.get("runs"), list
+        ):
             parser_bucket["runs"].append(parser_run)
 
         return row_count
@@ -677,7 +752,9 @@ def _parse_and_merge(
             binary_result = binary_pipeline.ingest(binary_inputs, classification)
             merge_parser_result(
                 binary_result,
-                source_filename=", ".join(file_input.filename for file_input in binary_inputs),
+                source_filename=", ".join(
+                    file_input.filename for file_input in binary_inputs
+                ),
             )
         except Exception as error:
             logger.exception("Binary file parser failed")
@@ -708,8 +785,12 @@ def _parse_and_merge(
                 ai_result = ai_pipeline.ingest([text_input], classification)
             except Exception as error:
                 ai_error = error
-                logger.exception("Universal AI parser failed for %s", text_input.filename)
-                merged_warnings.append(f"Universal AI parser failed for {text_input.filename}: {error}")
+                logger.exception(
+                    "Universal AI parser failed for %s", text_input.filename
+                )
+                merged_warnings.append(
+                    f"Universal AI parser failed for {text_input.filename}: {error}"
+                )
 
             ai_has_rows = ai_result is not None and any(ai_result.records.values())
             if ai_has_rows:
@@ -720,13 +801,21 @@ def _parse_and_merge(
                 merged_warnings.extend(ai_result.warnings)
 
             fallback_used = True
-            fallback_reason = "AI parser produced no rows" if ai_result is not None else "AI parser failed"
+            fallback_reason = (
+                "AI parser produced no rows"
+                if ai_result is not None
+                else "AI parser failed"
+            )
             merged_diagnostics["fallbacks"].append(
                 {
                     "source": text_input.filename,
-                    "from_parser": "universal_ai" if ai_result is not None else "(none)",
+                    "from_parser": "universal_ai"
+                    if ai_result is not None
+                    else "(none)",
                     "to_parser": "raw_ingest",
-                    "reason": str(ai_error) if ai_error is not None else fallback_reason,
+                    "reason": str(ai_error)
+                    if ai_error is not None
+                    else fallback_reason,
                 }
             )
 
@@ -740,8 +829,12 @@ def _parse_and_merge(
                     fallback=True,
                 )
             except Exception as fallback_error:
-                logger.exception("Raw ingest fallback also failed for %s", text_input.filename)
-                merged_warnings.append(f"Raw ingest fallback also failed for {text_input.filename}: {fallback_error}")
+                logger.exception(
+                    "Raw ingest fallback also failed for %s", text_input.filename
+                )
+                merged_warnings.append(
+                    f"Raw ingest fallback also failed for {text_input.filename}: {fallback_error}"
+                )
 
     # ── Conservative confidence aggregation ──────────────────────────
     total_rows = sum(parser_row_counts)
@@ -751,7 +844,11 @@ def _parse_and_merge(
     else:
         # Row-weighted average of parser confidences
         weighted_confidence = (
-            sum(conf * count for conf, count in zip(parser_confidences, parser_row_counts)) / total_rows
+            sum(
+                conf * count
+                for conf, count in zip(parser_confidences, parser_row_counts)
+            )
+            / total_rows
         )
 
         # Determine raw_ingest row ratio (if fallback was used)
@@ -760,7 +857,9 @@ def _parse_and_merge(
         applied_cap = None
 
         if fallback_used:
-            raw_ingest_row_ratio = raw_ingest_row_count / total_rows if total_rows > 0 else 0.0
+            raw_ingest_row_ratio = (
+                raw_ingest_row_count / total_rows if total_rows > 0 else 0.0
+            )
             # Fallback penalty scales with how much of the data came from raw_ingest.
             fallback_penalty = 0.15 + 0.25 * raw_ingest_row_ratio
 
@@ -791,7 +890,9 @@ def _parse_and_merge(
         final_parser_key = used_parser_keys[0]
 
     merged_diagnostics["parser_used"] = final_parser_key
-    merged_diagnostics["row_counts"] = {table_name: len(rows) for table_name, rows in merged_records.items()}
+    merged_diagnostics["row_counts"] = {
+        table_name: len(rows) for table_name, rows in merged_records.items()
+    }
 
     return ParserPipelineResult(
         table_definitions=merged_table_definitions,
@@ -815,11 +916,15 @@ def _persist_artifacts(
     for table_definition in result.table_definitions:
         rows = result.records.get(table_definition.table_name, [])
         if not rows:
-            logger.debug("Skipping empty table=%s (0 rows)", table_definition.table_name)
+            logger.debug(
+                "Skipping empty table=%s (0 rows)", table_definition.table_name
+            )
             continue
         _ensure_megabase_table(megabase_db, table_definition)
         inserted = _insert_rows(megabase_db, table_definition, rows)
-        logger.debug("Persisted table=%s rows=%d", table_definition.table_name, inserted)
+        logger.debug(
+            "Persisted table=%s rows=%d", table_definition.table_name, inserted
+        )
         _sync_log_table(db=db, group_id=group_id, table_definition=table_definition)
 
 
@@ -904,7 +1009,10 @@ def _sql_to_megabase_type(sql_type: str) -> str:
         return "json"
     if normalized in {"BYTEA", "BLOB", "BINARY"}:
         return "bytea"
-    if normalized in {"DATETIME", "TIMESTAMP", "TIMESTAMPTZ"} or "TIMESTAMP" in normalized:
+    if (
+        normalized in {"DATETIME", "TIMESTAMP", "TIMESTAMPTZ"}
+        or "TIMESTAMP" in normalized
+    ):
         return "datetime"
     if normalized in {"VARCHAR", "CHAR", "STRING"}:
         return "string"
@@ -961,7 +1069,9 @@ def _fail(db: Session, process: LogProcess | None, message: str) -> None:
         process.error = message
         db.commit()
     except Exception:
-        logger.exception("Could not persist failure for process %s", getattr(process, "id", "?"))
+        logger.exception(
+            "Could not persist failure for process %s", getattr(process, "id", "?")
+        )
 
 
 def get_pipeline_stats() -> dict[str, Any]:

@@ -169,7 +169,9 @@ def _malformed_line_ratio(lines: list[str]) -> float:
         stripped = ln.strip()
         # Line with >50% non-alphanumeric characters (excluding allowed structural chars)
         if len(stripped) > 0:
-            special_count = sum(1 for c in stripped if not c.isalnum() and c not in allowed_special)
+            special_count = sum(
+                1 for c in stripped if not c.isalnum() and c not in allowed_special
+            )
             if special_count / len(stripped) > 0.5:
                 malformed += 1
                 continue
@@ -220,7 +222,14 @@ def _compute_file_format_confidence(lines: list[str]) -> tuple[float, dict[str, 
     # Weighted composite formula.
     # Structuredness signals get the most weight.
     # Malformed lines subtract but are bounded.
-    confidence = 0.05 * ner + 0.30 * slr + 0.25 * max(jpr, dcr, kvr) + 0.20 * tshr + 0.10 * llr + 0.10 * (1.0 - mlr)
+    confidence = (
+        0.05 * ner
+        + 0.30 * slr
+        + 0.25 * max(jpr, dcr, kvr)
+        + 0.20 * tshr
+        + 0.10 * llr
+        + 0.10 * (1.0 - mlr)
+    )
 
     return _clamp(confidence), components
 
@@ -407,4 +416,6 @@ class LogPreprocessorService:
         """Compute overall classification confidence as the mean of per-file scores."""
         if not classifications:
             return 0.0
-        return sum(fc.format_confidence for fc in classifications) / len(classifications)
+        return sum(fc.format_confidence for fc in classifications) / len(
+            classifications
+        )

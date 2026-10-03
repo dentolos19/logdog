@@ -17,7 +17,9 @@ def get_url(key: str) -> str:
     value = os.environ.get(key, "").strip().strip("'\"").strip()
     if not value:
         raise ValueError(f"Environment variable '{key}' is not defined.")
-    return value
+    return value.replace("postgres://", "postgresql+psycopg://", 1).replace(
+        "postgresql://", "postgresql+psycopg://", 1
+    )
 
 
 databases = {
@@ -27,7 +29,12 @@ databases = {
 
 
 def include_swarm_object(_object, name, type_, reflected, compare_to) -> bool:
-    return not (type_ == "table" and reflected and compare_to is None and name not in swarm_metadata.tables)
+    return not (
+        type_ == "table"
+        and reflected
+        and compare_to is None
+        and name not in swarm_metadata.tables
+    )
 
 
 def run_migrations_offline() -> None:
@@ -49,7 +56,9 @@ def run_migrations_online() -> None:
     for name, (url, metadata) in databases.items():
         section = config.get_section(name) or {}
         section["sqlalchemy.url"] = url
-        engine = engine_from_config(section, prefix="sqlalchemy.", poolclass=pool.NullPool)
+        engine = engine_from_config(
+            section, prefix="sqlalchemy.", poolclass=pool.NullPool
+        )
         engines[name] = (engine, metadata)
 
     for name, (engine, metadata) in engines.items():

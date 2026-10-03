@@ -13,7 +13,9 @@ from typing import Any
 # Thresholds for binary detection
 NUL_BYTE_RATIO_THRESHOLD = 0.05  # >5% NUL bytes → likely binary
 HIGH_BIT_RATIO_THRESHOLD = 0.30  # >30% bytes with high-bit set → likely binary
-CONTROL_CHAR_RATIO_THRESHOLD = 0.20  # >20% control chars (excluding common whitespace) → likely binary
+CONTROL_CHAR_RATIO_THRESHOLD = (
+    0.20  # >20% control chars (excluding common whitespace) → likely binary
+)
 MIN_STRING_LENGTH = 4  # minimum length for embedded string extraction
 HEX_PREVIEW_LENGTH = 256  # max bytes for hex preview
 

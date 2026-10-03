@@ -58,7 +58,9 @@ class _ParserRegistry:
             raise ValueError("parser_key must be set for parser pipeline registration")
 
         if pipeline.parser_key in self._pipelines:
-            logger.warning("Overwriting parser pipeline for key '%s'.", pipeline.parser_key)
+            logger.warning(
+                "Overwriting parser pipeline for key '%s'.", pipeline.parser_key
+            )
 
         self._pipelines[pipeline.parser_key] = pipeline
         logger.debug("Registered parser pipeline: %s", pipeline.parser_key)
@@ -96,7 +98,9 @@ class _ParserRegistry:
             try:
                 result = pipeline.supports(request)
             except Exception as error:  # noqa: BLE001
-                logger.warning("supports() failed for parser '%s': %s", parser_key, error)
+                logger.warning(
+                    "supports() failed for parser '%s': %s", parser_key, error
+                )
                 result = ParserSupportResult(
                     parser_key=parser_key,
                     supported=False,

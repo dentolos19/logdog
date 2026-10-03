@@ -7,5 +7,7 @@ registry_table = Table(
     metadata,
     Column("table_name", String, primary_key=True),
     Column("schema_json", Text, nullable=False),
-    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column(
+        "created_at", DateTime(timezone=True), nullable=False, server_default=func.now()
+    ),
 )

@@ -15,7 +15,15 @@ from urllib.parse import quote
 import sqlparse
 from docx import Document
 from docx.shared import Pt
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    UploadFile,
+    status,
+)
 from fastapi.responses import Response, StreamingResponse
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
@@ -33,7 +41,17 @@ from lib.megabase import describe_table as megabase_describe_table
 from lib.megabase import drop_table as megabase_drop_table
 from lib.megabase import init_megabase
 from lib.megabase import query_records as megabase_query_records
-from lib.models import Asset, LogFile, LogGroup, LogMessage, LogProcess, LogReport, LogTable, LogTableSummary, User
+from lib.models import (
+    Asset,
+    LogFile,
+    LogGroup,
+    LogMessage,
+    LogProcess,
+    LogReport,
+    LogTable,
+    LogTableSummary,
+    User,
+)
 from lib.storage import delete_file, download_file, upload_file
 from parsers.extra_grouping import group_rows_by_extra
 from parsers.orchestrator import create_process, enqueue_process, mark_process_failed
@@ -198,9 +216,15 @@ _HARD_SQL_LIMIT = 10000
 _SQL_RESULT_LIMIT = 500
 
 _MAX_UPLOAD_FILES = int(os.environ.get("LOGDOG_MAX_UPLOAD_FILES", "20"))
-_MAX_UPLOAD_BYTES = int(os.environ.get("LOGDOG_MAX_UPLOAD_BYTES", str(25 * 1024 * 1024)))
-_MAX_WORKBOOK_EXPORT_ROWS_PER_TABLE = int(os.environ.get("LOGDOG_MAX_WORKBOOK_EXPORT_ROWS_PER_TABLE", "10000"))
-_MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE = int(os.environ.get("LOGDOG_MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE", "1000"))
+_MAX_UPLOAD_BYTES = int(
+    os.environ.get("LOGDOG_MAX_UPLOAD_BYTES", str(25 * 1024 * 1024))
+)
+_MAX_WORKBOOK_EXPORT_ROWS_PER_TABLE = int(
+    os.environ.get("LOGDOG_MAX_WORKBOOK_EXPORT_ROWS_PER_TABLE", "10000")
+)
+_MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE = int(
+    os.environ.get("LOGDOG_MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE", "1000")
+)
 
 # Chat message limits.
 _MAX_PERSISTED_MESSAGES = 500
@@ -284,7 +308,9 @@ def _validate_table_allowlist(sql_text: str, allowed_tables: set[str]) -> str | 
             return "Query must reference at least one table in this log group."
         disallowed = refs - allowed_tables
         if disallowed:
-            return f"Query references disallowed tables: {', '.join(sorted(disallowed))}."
+            return (
+                f"Query references disallowed tables: {', '.join(sorted(disallowed))}."
+            )
 
     return None
 
@@ -313,14 +339,24 @@ QUERY_RESULT_LIMIT = _SQL_RESULT_LIMIT
 
 def _quote_identifier(identifier: str) -> str:
     if not identifier or "\x00" in identifier:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid table name.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid table name."
+        )
     return '"' + identifier.replace('"', '""') + '"'
 
 
-def _require_owned_table(database: Session, group_id: uuid.UUID, table_name: str) -> LogTable:
-    table_record = database.query(LogTable).filter(LogTable.group_id == group_id, LogTable.table == table_name).first()
+def _require_owned_table(
+    database: Session, group_id: uuid.UUID, table_name: str
+) -> LogTable:
+    table_record = (
+        database.query(LogTable)
+        .filter(LogTable.group_id == group_id, LogTable.table == table_name)
+        .first()
+    )
     if table_record is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Table not found."
+        )
     return table_record
 
 
@@ -353,7 +389,9 @@ def _parse_json(value: str | None):
     return {"raw": parsed}
 
 
-def _trim_process_result_for_response(result: dict[str, Any] | None) -> dict[str, Any] | None:
+def _trim_process_result_for_response(
+    result: dict[str, Any] | None,
+) -> dict[str, Any] | None:
     if result is None:
         return None
 
@@ -365,8 +403,13 @@ def _trim_process_result_for_response(result: dict[str, Any] | None) -> dict[str
     trimmed_records: dict[str, Any] = {}
     truncated: dict[str, dict[str, int]] = {}
     for table_name, rows in records.items():
-        if isinstance(rows, list) and len(rows) > _MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE:
-            trimmed_records[str(table_name)] = rows[:_MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE]
+        if (
+            isinstance(rows, list)
+            and len(rows) > _MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE
+        ):
+            trimmed_records[str(table_name)] = rows[
+                :_MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE
+            ]
             truncated[str(table_name)] = {
                 "returned": _MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE,
                 "total": len(rows),
@@ -424,7 +467,9 @@ def _log_file_response(log_file: LogFile, asset: Asset):
 
 def _log_process_response(process: LogProcess):
     parsed_result = _parse_json(process.result)
-    result = _trim_process_result_for_response(parsed_result if isinstance(parsed_result, dict) else None)
+    result = _trim_process_result_for_response(
+        parsed_result if isinstance(parsed_result, dict) else None
+    )
     return LogProcessResponse(
         id=str(process.id),
         group_id=str(process.group_id),
@@ -447,24 +492,37 @@ def _batched_status(total: int, queued: int) -> str:
 
 
 def _require_owned_group(database: Session, group_id: str, user_id: uuid.UUID):
-    group = database.query(LogGroup).filter(LogGroup.id == _uuid_or_raw(group_id), LogGroup.user_id == user_id).first()
+    group = (
+        database.query(LogGroup)
+        .filter(LogGroup.id == _uuid_or_raw(group_id), LogGroup.user_id == user_id)
+        .first()
+    )
     if group is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Log group not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Log group not found."
+        )
     return group
 
 
 def _require_owned_file(database: Session, group_id: str, file_id: str):
     log_file = (
         database.query(LogFile)
-        .filter(LogFile.id == _uuid_or_raw(file_id), LogFile.group_id == _uuid_or_raw(group_id))
+        .filter(
+            LogFile.id == _uuid_or_raw(file_id),
+            LogFile.group_id == _uuid_or_raw(group_id),
+        )
         .first()
     )
     if log_file is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Log file not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Log file not found."
+        )
 
     asset = database.query(Asset).filter(Asset.id == log_file.asset_id).first()
     if asset is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found."
+        )
 
     return log_file, asset
 
@@ -474,7 +532,9 @@ def _delete_orphan_assets(asset_ids: list[uuid.UUID]):
     try:
         for asset_id in asset_ids:
             try:
-                remaining_links = database.query(LogFile).filter(LogFile.asset_id == asset_id).count()
+                remaining_links = (
+                    database.query(LogFile).filter(LogFile.asset_id == asset_id).count()
+                )
                 if remaining_links == 0:
                     delete_file(asset_id=asset_id, db=database)
             except Exception:
@@ -483,7 +543,9 @@ def _delete_orphan_assets(asset_ids: list[uuid.UUID]):
         database.close()
 
 
-def _cleanup_generated_tables_for_file(database: Session, group_id: str, file_id: str) -> None:
+def _cleanup_generated_tables_for_file(
+    database: Session, group_id: str, file_id: str
+) -> None:
     latest_completed_process = (
         database.query(LogProcess)
         .filter(
@@ -523,13 +585,19 @@ def _cleanup_generated_tables_for_file(database: Session, group_id: str, file_id
             try:
                 megabase_drop_table(megabase_database, table_name)
             except Exception:
-                logger.exception("Failed to drop generated table %s before reprocessing file %s", table_name, file_id)
+                logger.exception(
+                    "Failed to drop generated table %s before reprocessing file %s",
+                    table_name,
+                    file_id,
+                )
     finally:
         megabase_database.close()
 
     (
         database.query(LogTable)
-        .filter(LogTable.group_id == _uuid_or_raw(group_id), LogTable.table.in_(table_names))
+        .filter(
+            LogTable.group_id == _uuid_or_raw(group_id), LogTable.table.in_(table_names)
+        )
         .delete(synchronize_session=False)
     )
     database.commit()
@@ -546,7 +614,9 @@ def list_log_groups(
         .subquery()
     )
     table_count_subq = (
-        database.query(LogTable.group_id, sa_func.count(LogTable.id).label("table_count"))
+        database.query(
+            LogTable.group_id, sa_func.count(LogTable.id).label("table_count")
+        )
         .group_by(LogTable.group_id)
         .subquery()
     )
@@ -562,7 +632,10 @@ def list_log_groups(
         .order_by(LogGroup.created_at.desc())
         .all()
     )
-    return [_group_response(group, file_count=fcount, table_count=tcount) for group, fcount, tcount in entries]
+    return [
+        _group_response(group, file_count=fcount, table_count=tcount)
+        for group, fcount, tcount in entries
+    ]
 
 
 @router.post("", response_model=LogGroupResponse, status_code=status.HTTP_201_CREATED)
@@ -573,7 +646,10 @@ def create_log_group(
 ):
     name = payload.name.strip()
     if not name:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Group name must not be empty.")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Group name must not be empty.",
+        )
 
     profile_name = (payload.profile_name or "default").strip() or "default"
 
@@ -590,9 +666,19 @@ def get_log_group(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
-    file_count = database.query(sa_func.count(LogFile.id)).filter(LogFile.group_id == group.id).scalar()
-    table_count = database.query(sa_func.count(LogTable.id)).filter(LogTable.group_id == group.id).scalar()
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
+    file_count = (
+        database.query(sa_func.count(LogFile.id))
+        .filter(LogFile.group_id == group.id)
+        .scalar()
+    )
+    table_count = (
+        database.query(sa_func.count(LogTable.id))
+        .filter(LogTable.group_id == group.id)
+        .scalar()
+    )
     return _group_response(group, file_count=file_count, table_count=table_count)
 
 
@@ -605,9 +691,14 @@ def update_log_group(
 ):
     name = payload.name.strip()
     if not name:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Group name must not be empty.")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Group name must not be empty.",
+        )
 
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     group.name = name
     if payload.profile_name is not None:
         group.profile_name = payload.profile_name.strip() or "default"
@@ -623,7 +714,9 @@ def delete_log_group(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
 
     # 1. Collect megabase table names and orphan asset IDs before cascade deletion
     log_tables = database.query(LogTable).filter(LogTable.group_id == group.id).all()
@@ -649,7 +742,7 @@ def delete_log_group(
     database.delete(group)
     database.commit()
 
-    # 4. Delete orphan R2 assets (no remaining LogFile references)
+    # 4. Delete orphan storage assets (no remaining LogFile references)
     if orphan_asset_ids:
         background_tasks.add_task(_delete_orphan_assets, list(orphan_asset_ids))
 
@@ -662,8 +755,15 @@ def list_log_files(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
-    rows = database.query(LogFile).filter(LogFile.group_id == group.id).order_by(LogFile.created_at.desc()).all()
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
+    rows = (
+        database.query(LogFile)
+        .filter(LogFile.group_id == group.id)
+        .order_by(LogFile.created_at.desc())
+        .all()
+    )
 
     responses: list[LogFileResponse] = []
     for row in rows:
@@ -682,8 +782,12 @@ def get_log_file_metadata(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
-    log_file, asset = _require_owned_file(database=database, group_id=str(group.id), file_id=file_id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
+    log_file, asset = _require_owned_file(
+        database=database, group_id=str(group.id), file_id=file_id
+    )
     return _log_file_response(log_file, asset)
 
 
@@ -694,25 +798,41 @@ def download_log_file(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
-    log_file, asset = _require_owned_file(database=database, group_id=str(group.id), file_id=file_id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
+    log_file, asset = _require_owned_file(
+        database=database, group_id=str(group.id), file_id=file_id
+    )
 
     payload = download_file(asset_id=log_file.asset_id, db=database)
     if payload is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File content not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="File content not found."
+        )
 
     headers = {"Content-Disposition": _content_disposition_attachment(asset.name)}
-    return Response(content=payload, media_type=asset.type or "application/octet-stream", headers=headers)
+    return Response(
+        content=payload,
+        media_type=asset.type or "application/octet-stream",
+        headers=headers,
+    )
 
 
-def _get_table_records(group_id: str, table_name: str, current_user: User, database: Session) -> list[dict]:
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+def _get_table_records(
+    group_id: str, table_name: str, current_user: User, database: Session
+) -> list[dict]:
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     _require_owned_table(database=database, group_id=group.id, table_name=table_name)
 
     megabase_database = MegabaseSessionLocal()
     try:
         init_megabase(megabase_database)
-        records = megabase_query_records(megabase_database, table_name, limit=_HARD_SQL_LIMIT)
+        records = megabase_query_records(
+            megabase_database, table_name, limit=_HARD_SQL_LIMIT
+        )
     finally:
         megabase_database.close()
 
@@ -789,7 +909,9 @@ def _coerce_datetime(raw_value: str | None) -> datetime | None:
         return None
 
 
-def _record_matches_filters(record: dict[str, Any], payload: FilteredExportRequest) -> bool:
+def _record_matches_filters(
+    record: dict[str, Any], payload: FilteredExportRequest
+) -> bool:
     if payload.search:
         search_text = payload.search.strip().lower()
         if search_text:
@@ -798,7 +920,9 @@ def _record_matches_filters(record: dict[str, Any], payload: FilteredExportReque
                 return False
 
     if payload.levels:
-        allowed_levels = {_normalize_level(level) for level in payload.levels if level.strip()}
+        allowed_levels = {
+            _normalize_level(level) for level in payload.levels if level.strip()
+        }
         if allowed_levels:
             record_level = _extract_row_level(record)
             if record_level not in allowed_levels:
@@ -828,7 +952,9 @@ def _record_matches_filters(record: dict[str, Any], payload: FilteredExportReque
     return True
 
 
-def _apply_export_filters(records: list[dict[str, Any]], payload: FilteredExportRequest) -> list[dict[str, Any]]:
+def _apply_export_filters(
+    records: list[dict[str, Any]], payload: FilteredExportRequest
+) -> list[dict[str, Any]]:
     return [record for record in records if _record_matches_filters(record, payload)]
 
 
@@ -910,12 +1036,20 @@ def download_table_filtered(
 
     export_format = payload.format.strip().lower()
     if export_format not in {"csv", "json"}:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="format must be csv or json")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="format must be csv or json",
+        )
 
     if export_format == "json":
-        serialized = [{k: _serialize_record_value(v) for k, v in record.items()} for record in filtered_records]
+        serialized = [
+            {k: _serialize_record_value(v) for k, v in record.items()}
+            for record in filtered_records
+        ]
         content = json.dumps(serialized, ensure_ascii=True)
-        headers = {"Content-Disposition": f'attachment; filename="{table_name}.filtered.json"'}
+        headers = {
+            "Content-Disposition": f'attachment; filename="{table_name}.filtered.json"'
+        }
         return Response(content=content, media_type="application/json", headers=headers)
 
     columns: list[str] = []
@@ -932,7 +1066,9 @@ def download_table_filtered(
     for record in filtered_records:
         writer.writerow([_serialize_value(record.get(column)) for column in columns])
 
-    headers = {"Content-Disposition": f'attachment; filename="{table_name}.filtered.csv"'}
+    headers = {
+        "Content-Disposition": f'attachment; filename="{table_name}.filtered.csv"'
+    }
     return Response(content=output.getvalue(), media_type="text/csv", headers=headers)
 
 
@@ -943,11 +1079,17 @@ def delete_log_file_route(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
-    log_file, _ = _require_owned_file(database=database, group_id=str(group.id), file_id=file_id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
+    log_file, _ = _require_owned_file(
+        database=database, group_id=str(group.id), file_id=file_id
+    )
 
     # 1. Drop megabase tables created by this file's processes
-    _cleanup_generated_tables_for_file(database=database, group_id=str(group.id), file_id=file_id)
+    _cleanup_generated_tables_for_file(
+        database=database, group_id=str(group.id), file_id=file_id
+    )
 
     # 2. Delete the file — cascades to associated processes
     asset_id = log_file.asset_id
@@ -955,23 +1097,34 @@ def delete_log_file_route(
     database.commit()
 
     # 3. Delete the underlying asset if no other files reference it
-    remaining_links = database.query(LogFile).filter(LogFile.asset_id == asset_id).count()
+    remaining_links = (
+        database.query(LogFile).filter(LogFile.asset_id == asset_id).count()
+    )
     if remaining_links == 0:
         delete_file(asset_id=asset_id, db=database)
 
     return MessageResponse(message="Log file deleted.")
 
 
-@router.post("/{group_id}/files/upload", response_model=UploadFilesResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/{group_id}/files/upload",
+    response_model=UploadFilesResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
 async def upload_log_files(
     group_id: str,
     files: list[UploadFile] = File(...),
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     if not files:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="At least one file is required.")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="At least one file is required.",
+        )
     if len(files) > _MAX_UPLOAD_FILES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
@@ -999,7 +1152,12 @@ async def upload_log_files(
                 detail=f"Upload exceeds the {_MAX_UPLOAD_BYTES} byte total limit.",
             )
 
-        asset = upload_file(file_data=file_data, filename=filename, content_type=content_type, db=database)
+        asset = upload_file(
+            file_data=file_data,
+            filename=filename,
+            content_type=content_type,
+            db=database,
+        )
 
         try:
             log_file = LogFile(
@@ -1071,9 +1229,14 @@ def list_entry_processes(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     processes = (
-        database.query(LogProcess).filter(LogProcess.group_id == group.id).order_by(LogProcess.created_at.desc()).all()
+        database.query(LogProcess)
+        .filter(LogProcess.group_id == group.id)
+        .order_by(LogProcess.created_at.desc())
+        .all()
     )
     return [_log_process_response(process) for process in processes]
 
@@ -1085,25 +1248,37 @@ def get_entry_process(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     process = (
         database.query(LogProcess)
-        .filter(LogProcess.id == _uuid_or_raw(process_id), LogProcess.group_id == group.id)
+        .filter(
+            LogProcess.id == _uuid_or_raw(process_id), LogProcess.group_id == group.id
+        )
         .first()
     )
     if process is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Process not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Process not found."
+        )
     return _log_process_response(process)
 
 
-@router.post("/{group_id}/processes", response_model=ProcessEnqueuedResponse, status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/{group_id}/processes",
+    response_model=ProcessEnqueuedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
 def create_entry_process(
     group_id: str,
     payload: CreateProcessRequest | None = None,
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
 
     selected_file_ids: list[str] = []
     if payload and payload.file_ids:
@@ -1111,27 +1286,40 @@ def create_entry_process(
             normalized_id = str(_uuid_or_raw(file_id))
             exists = (
                 database.query(LogFile)
-                .filter(LogFile.id == _uuid_or_raw(file_id), LogFile.group_id == group.id)
+                .filter(
+                    LogFile.id == _uuid_or_raw(file_id), LogFile.group_id == group.id
+                )
                 .first()
             )
             if exists is None:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Log file '{file_id}' not found.")
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Log file '{file_id}' not found.",
+                )
             selected_file_ids.append(normalized_id)
     else:
         selected_file_ids = [
-            str(file_row.id) for file_row in database.query(LogFile).filter(LogFile.group_id == group.id)
+            str(file_row.id)
+            for file_row in database.query(LogFile).filter(LogFile.group_id == group.id)
         ]
 
     if not selected_file_ids:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="No files available to process.")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="No files available to process.",
+        )
 
     process_ids: list[str] = []
     errors: list[str] = []
     for file_id in selected_file_ids:
         process_id: str | None = None
         try:
-            _cleanup_generated_tables_for_file(database=database, group_id=str(group.id), file_id=file_id)
-            process_id = create_process(group_id=str(group.id), file_ids=[file_id], file_id=file_id)
+            _cleanup_generated_tables_for_file(
+                database=database, group_id=str(group.id), file_id=file_id
+            )
+            process_id = create_process(
+                group_id=str(group.id), file_ids=[file_id], file_id=file_id
+            )
             enqueue_process(
                 process_id=process_id,
                 group_id=str(group.id),
@@ -1161,13 +1349,21 @@ def get_chat_messages(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     messages = (
-        database.query(LogMessage).filter(LogMessage.group_id == group.id).order_by(LogMessage.created_at.asc()).all()
+        database.query(LogMessage)
+        .filter(LogMessage.group_id == group.id)
+        .order_by(LogMessage.created_at.asc())
+        .all()
     )
 
     return PersistedMessagesResponse(
-        messages=[_parse_message_payload(message.payload, message.role, message.content) for message in messages]
+        messages=[
+            _parse_message_payload(message.payload, message.role, message.content)
+            for message in messages
+        ]
     )
 
 
@@ -1178,9 +1374,13 @@ def replace_chat_messages(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
 
-    database.query(LogMessage).filter(LogMessage.group_id == group.id).delete(synchronize_session="fetch")
+    database.query(LogMessage).filter(LogMessage.group_id == group.id).delete(
+        synchronize_session="fetch"
+    )
 
     saved_messages = 0
     messages_to_save = payload.messages[:_MAX_PERSISTED_MESSAGES]
@@ -1201,7 +1401,9 @@ def replace_chat_messages(
         if isinstance(content, str):
             normalized_content = content[:_MAX_MESSAGE_CONTENT_LENGTH]
         else:
-            normalized_content = json.dumps(content, ensure_ascii=True)[:_MAX_MESSAGE_CONTENT_LENGTH]
+            normalized_content = json.dumps(content, ensure_ascii=True)[
+                :_MAX_MESSAGE_CONTENT_LENGTH
+            ]
 
         database.add(
             LogMessage(
@@ -1222,7 +1424,11 @@ MAX_CONTEXT_ROWS = 200
 
 
 def _fetch_group_table_context(group_id: str, database: Session) -> str:
-    tables = database.query(LogTable).filter(LogTable.group_id == _uuid_or_raw(group_id)).all()
+    tables = (
+        database.query(LogTable)
+        .filter(LogTable.group_id == _uuid_or_raw(group_id))
+        .all()
+    )
     if not tables:
         return "No parsed tables are available for this log group."
 
@@ -1234,7 +1440,9 @@ def _fetch_group_table_context(group_id: str, database: Session) -> str:
             lines.append(f"Table: {table.table}")
             lines.append(f"Schema: {table.schema}")
             try:
-                result = megabase_database.execute(sa_text(f"SELECT * FROM {_quote_identifier(table.table)} LIMIT 20"))
+                result = megabase_database.execute(
+                    sa_text(f"SELECT * FROM {_quote_identifier(table.table)} LIMIT 20")
+                )
                 columns = [str(col) for col in result]
                 rows = result.fetchall()
                 lines.append(f"Columns: {', '.join(columns)}")
@@ -1270,9 +1478,13 @@ def stream_chat(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     table_context = _fetch_group_table_context(str(group.id), database)
-    group_name = (group.name or "").strip().replace("\n", " ")[:120] or f"log group {group_id}"
+    group_name = (group.name or "").strip().replace("\n", " ")[
+        :120
+    ] or f"log group {group_id}"
 
     system_prompt = _build_chat_system_prompt(group_name)
 
@@ -1281,7 +1493,9 @@ def stream_chat(
 
     # Inject table context as a clearly delimited user message rather than
     # embedding untrusted log content in the system prompt (prompt-injection mitigation).
-    messages.append(("user", f"[Log data context for this session]\n\n{table_context}\n\n---\n"))
+    messages.append(
+        ("user", f"[Log data context for this session]\n\n{table_context}\n\n---\n")
+    )
 
     for turn in payload.history:
         role = str(turn.get("role", "user"))
@@ -1304,7 +1518,11 @@ MAX_REPORT_ROWS = 200
 
 
 def _fetch_group_rows_for_report(group_id: str, database: Session) -> str:
-    tables = database.query(LogTable).filter(LogTable.group_id == _uuid_or_raw(group_id)).all()
+    tables = (
+        database.query(LogTable)
+        .filter(LogTable.group_id == _uuid_or_raw(group_id))
+        .all()
+    )
     if not tables:
         return "No parsed tables are available for this log group."
 
@@ -1316,7 +1534,9 @@ def _fetch_group_rows_for_report(group_id: str, database: Session) -> str:
             lines.append(f"Table: {table.table}")
             try:
                 result = megabase_database.execute(
-                    sa_text(f"SELECT * FROM {_quote_identifier(table.table)} LIMIT {MAX_REPORT_ROWS}")
+                    sa_text(
+                        f"SELECT * FROM {_quote_identifier(table.table)} LIMIT {MAX_REPORT_ROWS}"
+                    )
                 )
                 columns = [str(col) for col in result]
                 rows = result.fetchall()
@@ -1353,16 +1573,22 @@ def get_group_stats(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
 
     # Process counts
-    group_processes = database.query(LogProcess).filter(LogProcess.group_id == group.id).all()
+    group_processes = (
+        database.query(LogProcess).filter(LogProcess.group_id == group.id).all()
+    )
     process_count = len(group_processes)
     process_status_counts: dict[str, int] = {}
     confidence_sum = 0.0
     confidence_count = 0
     for proc in group_processes:
-        process_status_counts[proc.status] = process_status_counts.get(proc.status, 0) + 1
+        process_status_counts[proc.status] = (
+            process_status_counts.get(proc.status, 0) + 1
+        )
         if proc.status == "completed" and proc.result:
             try:
                 parsed = json.loads(proc.result)
@@ -1373,7 +1599,9 @@ def get_group_stats(
                         confidence_count += 1
             except (json.JSONDecodeError, TypeError):
                 pass
-    parser_confidence = round(confidence_sum / confidence_count, 2) if confidence_count > 0 else None
+    parser_confidence = (
+        round(confidence_sum / confidence_count, 2) if confidence_count > 0 else None
+    )
 
     # File counts by format
     files = database.query(LogFile).filter(LogFile.group_id == group.id).all()
@@ -1397,7 +1625,9 @@ def get_group_stats(
             for table in tables:
                 try:
                     result = megabase_database.execute(
-                        sa_text(f"SELECT COUNT(*) FROM {_quote_identifier(table.table)}")
+                        sa_text(
+                            f"SELECT COUNT(*) FROM {_quote_identifier(table.table)}"
+                        )
                     )
                     row_count = result.scalar() or 0
                     table_row_counts[table.table] = row_count
@@ -1426,7 +1656,9 @@ def generate_insights(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     context = _fetch_group_rows_for_report(str(group.id), database)
 
     system_prompt = (
@@ -1447,7 +1679,9 @@ def generate_insights(
     )
 
     model = get_generative_model()
-    report = model.generate_structured(prompt, LogInsightReport, system_prompt=system_prompt)
+    report = model.generate_structured(
+        prompt, LogInsightReport, system_prompt=system_prompt
+    )
 
     log_report = LogReport(
         group_id=group.id,
@@ -1465,9 +1699,14 @@ def get_insights(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     log_report = (
-        database.query(LogReport).filter(LogReport.group_id == group.id).order_by(LogReport.created_at.desc()).first()
+        database.query(LogReport)
+        .filter(LogReport.group_id == group.id)
+        .order_by(LogReport.created_at.desc())
+        .first()
     )
 
     if log_report is None:
@@ -1511,7 +1750,9 @@ def _fetch_table_rows_for_summary(table_name: str) -> str:
         # Sample rows
         try:
             result = database.execute(
-                sa_text(f"SELECT * FROM {_quote_identifier(table_name)} LIMIT {SUMMARY_ROWS_LIMIT}")
+                sa_text(
+                    f"SELECT * FROM {_quote_identifier(table_name)} LIMIT {SUMMARY_ROWS_LIMIT}"
+                )
             )
             raw_columns = [str(col) for col in result]
             rows = result.fetchall()
@@ -1519,7 +1760,11 @@ def _fetch_table_rows_for_summary(table_name: str) -> str:
             for row in rows[:20]:
                 row_dict = dict(zip(raw_columns, row))
                 serialized = {
-                    k: (str(v) if not isinstance(v, (str, int, float, bool, type(None))) else v)
+                    k: (
+                        str(v)
+                        if not isinstance(v, (str, int, float, bool, type(None)))
+                        else v
+                    )
                     for k, v in row_dict.items()
                 }
                 lines.append(json.dumps(serialized, ensure_ascii=True, default=str))
@@ -1532,14 +1777,19 @@ def _fetch_table_rows_for_summary(table_name: str) -> str:
         database.close()
 
 
-@router.get("/{group_id}/tables/{table_name}/summarize", response_model=TableSummaryResponse | None)
+@router.get(
+    "/{group_id}/tables/{table_name}/summarize",
+    response_model=TableSummaryResponse | None,
+)
 def get_table_summary(
     group_id: str,
     table_name: str,
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     cached = (
         database.query(LogTableSummary)
         .filter(
@@ -1554,14 +1804,18 @@ def get_table_summary(
     return TableSummaryResponse(**cached.content)
 
 
-@router.post("/{group_id}/tables/{table_name}/summarize", response_model=TableSummaryResponse)
+@router.post(
+    "/{group_id}/tables/{table_name}/summarize", response_model=TableSummaryResponse
+)
 def summarize_table(
     group_id: str,
     table_name: str,
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     _require_owned_table(database=database, group_id=group.id, table_name=table_name)
 
     context = _fetch_table_rows_for_summary(table_name)
@@ -1583,7 +1837,9 @@ def summarize_table(
     )
 
     model = get_generative_model()
-    report = model.generate_structured(prompt, TableSummaryResponse, system_prompt=system_prompt)
+    report = model.generate_structured(
+        prompt, TableSummaryResponse, system_prompt=system_prompt
+    )
 
     # Remove old cached summary for this table, then save the new one
     database.query(LogTableSummary).filter(
@@ -1605,7 +1861,11 @@ def summarize_table(
 
 def _get_group_table_names(database: Session, group_id: str) -> set[str]:
     """Return the set of megabase table names registered for a log group."""
-    tables = database.query(LogTable).filter(LogTable.group_id == _uuid_or_raw(group_id)).all()
+    tables = (
+        database.query(LogTable)
+        .filter(LogTable.group_id == _uuid_or_raw(group_id))
+        .all()
+    )
     return {row.table for row in tables}
 
 
@@ -1616,7 +1876,9 @@ def execute_group_query(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     sql_text = payload.sql.strip()
 
     if not sql_text:
@@ -1635,7 +1897,9 @@ def execute_group_query(
 
     allowed_tables = _get_group_table_names(database, str(group.id))
     if not allowed_tables:
-        return QueryResponse(status="error", message="No tables are available for this log group.")
+        return QueryResponse(
+            status="error", message="No tables are available for this log group."
+        )
 
     table_error = _validate_table_allowlist(sql_text, allowed_tables)
     if table_error:
@@ -1698,7 +1962,9 @@ def generate_group_report(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
 
     document = Document()
 
@@ -1707,7 +1973,9 @@ def generate_group_report(
     document.add_paragraph(payload.title, style="Title")
 
     document.add_paragraph(f"Log group: {group.name}")
-    document.add_paragraph(f"Generated: {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')}")
+    document.add_paragraph(
+        f"Generated: {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')}"
+    )
     document.add_page_break()
 
     for section in payload.sections:
@@ -1760,10 +2028,15 @@ def generate_workbook_report(
     current_user: User = Depends(get_current_user),
     database: Session = Depends(get_database),
 ):
-    group = _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
+    group = _require_owned_group(
+        database=database, group_id=group_id, user_id=current_user.id
+    )
     tables = database.query(LogTable).filter(LogTable.group_id == group.id).all()
     processes = (
-        database.query(LogProcess).filter(LogProcess.group_id == group.id).order_by(LogProcess.created_at.desc()).all()
+        database.query(LogProcess)
+        .filter(LogProcess.group_id == group.id)
+        .order_by(LogProcess.created_at.desc())
+        .all()
     )
 
     workbook = Workbook()
@@ -1784,7 +2057,9 @@ def generate_workbook_report(
 
     process_status_counts: dict[str, int] = {}
     for process in processes:
-        process_status_counts[process.status] = process_status_counts.get(process.status, 0) + 1
+        process_status_counts[process.status] = (
+            process_status_counts.get(process.status, 0) + 1
+        )
 
     summary_sheet["A8"] = "Process Status"
     summary_sheet["B8"] = "Count"
@@ -1801,7 +2076,9 @@ def generate_workbook_report(
         chart.y_axis.title = "Count"  # ty: ignore[invalid-assignment]
         chart.x_axis.title = "Status"  # ty: ignore[invalid-assignment]
         data = Reference(summary_sheet, min_col=2, min_row=8, max_row=row_index - 1)
-        categories = Reference(summary_sheet, min_col=1, min_row=9, max_row=row_index - 1)
+        categories = Reference(
+            summary_sheet, min_col=1, min_row=9, max_row=row_index - 1
+        )
         chart.add_data(data, titles_from_data=True)
         chart.set_categories(categories)
         summary_sheet.add_chart(chart, "D3")

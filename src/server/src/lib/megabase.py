@@ -173,7 +173,9 @@ def _ensure_schema_id_column(schema: dict) -> dict:
         columns.insert(0, normalized_id)
     else:
         id_column.update(normalized_id)
-        columns = [id_column if column.get("name") == "id" else column for column in columns]
+        columns = [
+            id_column if column.get("name") == "id" else column for column in columns
+        ]
 
     normalized_schema = dict(schema)
     normalized_schema["columns"] = columns
@@ -194,7 +196,9 @@ def create_table(session: Session, table_name: str, schema: dict) -> Table:
     table = _table_from_schema(table_name, schema)
     table.create(bind=_engine, checkfirst=False)
 
-    existing = session.execute(select(_registry_table).where(_registry_table.c.table_name == table_name)).first()
+    existing = session.execute(
+        select(_registry_table).where(_registry_table.c.table_name == table_name)
+    ).first()
 
     if not existing:
         session.execute(
@@ -217,7 +221,9 @@ def drop_table(session: Session, table_name: str) -> bool:
         table.drop(bind=_engine, checkfirst=True)
         metadata.remove(table)
 
-    session.execute(delete(_registry_table).where(_registry_table.c.table_name == table_name))
+    session.execute(
+        delete(_registry_table).where(_registry_table.c.table_name == table_name)
+    )
     session.commit()
     return True
 
@@ -228,7 +234,9 @@ def list_tables(session: Session) -> list[str]:
 
 
 def describe_table(session: Session, table_name: str) -> dict:
-    result = session.execute(select(_registry_table).where(_registry_table.c.table_name == table_name)).first()
+    result = session.execute(
+        select(_registry_table).where(_registry_table.c.table_name == table_name)
+    ).first()
 
     if not result:
         raise ValueError(f"Table '{table_name}' not found in registry")
@@ -251,12 +259,16 @@ def add_column(session: Session, table_name: str, column_def: dict) -> Table:
     except Exception:
         logger.exception("megabase operation failed")
 
-    result = session.execute(select(_registry_table).where(_registry_table.c.table_name == table_name)).first()
+    result = session.execute(
+        select(_registry_table).where(_registry_table.c.table_name == table_name)
+    ).first()
     schema = json.loads(result.schema_json)  # type: ignore
     schema["columns"].append(column_def)
 
     session.execute(
-        update(_registry_table).where(_registry_table.c.table_name == table_name).values(schema_json=json.dumps(schema))
+        update(_registry_table)
+        .where(_registry_table.c.table_name == table_name)
+        .values(schema_json=json.dumps(schema))
     )
     session.commit()
 
@@ -275,12 +287,16 @@ def remove_column(session: Session, table_name: str, column_name: str) -> Table:
     except Exception:
         logger.exception("megabase operation failed")
 
-    result = session.execute(select(_registry_table).where(_registry_table.c.table_name == table_name)).first()
+    result = session.execute(
+        select(_registry_table).where(_registry_table.c.table_name == table_name)
+    ).first()
     schema = json.loads(result.schema_json)  # type: ignore
     schema["columns"] = [c for c in schema["columns"] if c["name"] != column_name]
 
     session.execute(
-        update(_registry_table).where(_registry_table.c.table_name == table_name).values(schema_json=json.dumps(schema))
+        update(_registry_table)
+        .where(_registry_table.c.table_name == table_name)
+        .values(schema_json=json.dumps(schema))
     )
     session.commit()
 
@@ -310,7 +326,9 @@ def _load_registry(session: Session):
 
 def insert_record(session: Session, table_name: str, data: dict) -> str:
     if table_name not in metadata.tables:
-        raise ValueError(f"Table '{table_name}' not found. Create it first with create_table().")
+        raise ValueError(
+            f"Table '{table_name}' not found. Create it first with create_table()."
+        )
 
     table = metadata.tables[table_name]
     data = sanitize_db_value(data)
@@ -342,7 +360,9 @@ def get_record(session: Session, table_name: str, record_id: str) -> dict | None
     return dict(result._mapping)
 
 
-def update_record(session: Session, table_name: str, record_id: str, data: dict) -> dict | None:
+def update_record(
+    session: Session, table_name: str, record_id: str, data: dict
+) -> dict | None:
     if table_name not in metadata.tables:
         raise ValueError(f"Table '{table_name}' not found")
 

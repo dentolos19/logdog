@@ -84,7 +84,10 @@ class LlmEngine:
         if model is None:
             return None
 
-        col_desc = "\n".join(f"  - {c.name} ({c.type}): {c.description or '(no description)'}" for c in columns)
+        col_desc = "\n".join(
+            f"  - {c.name} ({c.type}): {c.description or '(no description)'}"
+            for c in columns
+        )
 
         prompt = (
             "Extract structured records from this log text chunk. "
@@ -126,7 +129,9 @@ class LlmEngine:
         if model is None:
             return invalid_rows
 
-        col_desc = "\n".join(f"  - {c.name} ({c.type}): {c.description or ''}" for c in columns)
+        col_desc = "\n".join(
+            f"  - {c.name} ({c.type}): {c.description or ''}" for c in columns
+        )
 
         prompt = (
             "The following rows failed validation against the expected schema. "
@@ -170,7 +175,9 @@ class LlmEngine:
 
         # Serialize a few records for the prompt
         sample_records = records[:8]
-        sample_json = json.dumps(sample_records, indent=2, default=str, ensure_ascii=False)[:7000]
+        sample_json = json.dumps(
+            sample_records, indent=2, default=str, ensure_ascii=False
+        )[:7000]
 
         prompt = (
             "You are a log schema analyzer. Below are structured records from a log file. "
@@ -220,9 +227,14 @@ class LlmEngine:
         if model is None:
             return None
 
-        col_desc = "\n".join(f"  - {c.name} ({c.type}): {c.description or '(no description)'}" for c in columns)
+        col_desc = "\n".join(
+            f"  - {c.name} ({c.type}): {c.description or '(no description)'}"
+            for c in columns
+        )
 
-        records_json = json.dumps(records, indent=2, default=str, ensure_ascii=False)[:10000]
+        records_json = json.dumps(records, indent=2, default=str, ensure_ascii=False)[
+            :10000
+        ]
 
         prompt = (
             "Extract one structured row per input record below. "
@@ -319,7 +331,9 @@ class LlmEngine:
         if model is None:
             return None
 
-        sample_texts = [rec.get("raw", rec.get("message", ""))[:800] for rec in sample_records[:5]]
+        sample_texts = [
+            rec.get("raw", rec.get("message", ""))[:800] for rec in sample_records[:5]
+        ]
         combined = "\n\n---\n\n".join(sample_texts)
 
         prompt = (

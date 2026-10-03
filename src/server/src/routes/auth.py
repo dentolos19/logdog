@@ -4,9 +4,10 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import bcrypt
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError, jwt
+from jwt import PyJWTError
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -76,7 +77,9 @@ def verify_password(plain_password: str, hashed_password: str):
         return False
 
     try:
-        return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+        return bcrypt.checkpw(
+            plain_password.encode("utf-8"), hashed_password.encode("utf-8")
+        )
     except ValueError:
         return False
 
@@ -111,22 +114,33 @@ def create_refresh_token(subject: str):
 
 def decode_token_payload(token: str, expected_type: str):
     try:
-        payload = jwt.decode(token, SECRET_KEY.get_secret_value(), algorithms=[JWT_ALGORITHM])
-    except JWTError as error:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token.") from error
+        payload = jwt.decode(
+            token, SECRET_KEY.get_secret_value(), algorithms=[JWT_ALGORITHM]
+        )
+    except PyJWTError as error:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token."
+        ) from error
 
     token_type = str(payload.get("type") or "")
     if token_type != expected_type:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type."
+        )
 
     subject = str(payload.get("sub") or "")
     if not subject:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token subject is missing.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Token subject is missing."
+        )
 
     if expected_type == "refresh":
         token_id = str(payload.get("jti") or token)
         if token_id in _REVOKED_REFRESH_TOKEN_IDS:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token has been revoked.")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Refresh token has been revoked.",
+            )
 
     return payload
 
@@ -161,23 +175,36 @@ def get_current_user(
     database: Session = Depends(get_database),
 ):
     if credentials is None or not credentials.credentials:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing authorization token.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing authorization token.",
+        )
 
     user_id = decode_token(credentials.credentials, expected_type="access")
     user = database.query(User).filter(User.id == _uuid_or_raw(user_id)).first()
     if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found."
+        )
 
     return user
 
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED
+)
 def register(payload: RegisterRequest, database: Session = Depends(get_database)):
     normalized_email = _normalize_email(payload.email)
     if not normalized_email:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Email must not be empty.")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Email must not be empty.",
+        )
     if not payload.password:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Password must not be empty.")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Password must not be empty.",
+        )
     if len(payload.password.encode("utf-8")) > MAX_BCRYPT_PASSWORD_BYTES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -186,7 +213,9 @@ def register(payload: RegisterRequest, database: Session = Depends(get_database)
 
     existing_user = database.query(User).filter(User.email == normalized_email).first()
     if existing_user is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered.")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Email is already registered."
+        )
 
     try:
         user = User(email=normalized_email, password=hash_password(payload.password))
@@ -194,7 +223,9 @@ def register(payload: RegisterRequest, database: Session = Depends(get_database)
         database.commit()
     except IntegrityError as error:
         database.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered.") from error
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Email is already registered."
+        ) from error
     database.refresh(user)
 
     return UserResponse(id=str(user.id), email=user.email, created_at=user.created_at)
@@ -205,7 +236,9 @@ def login(payload: LoginRequest, database: Session = Depends(get_database)):
     normalized_email = _normalize_email(payload.email)
     user = database.query(User).filter(User.email == normalized_email).first()
     if user is None or not verify_password(payload.password, user.password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials."
+        )
 
     user_id = str(user.id)
     return TokenResponse(
@@ -219,7 +252,9 @@ def refresh(payload: RefreshRequest, database: Session = Depends(get_database)):
     user_id = decode_token(payload.refresh_token, expected_type="refresh")
     user = database.query(User).filter(User.id == _uuid_or_raw(user_id)).first()
     if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found.")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found."
+        )
 
     normalized_user_id = str(user.id)
     revoke_refresh_token(payload.refresh_token)
@@ -238,4 +273,8 @@ def logout(payload: LogoutRequest | None = None):
 
 @router.get("/me", response_model=UserResponse)
 def me(current_user: User = Depends(get_current_user)):
-    return UserResponse(id=str(current_user.id), email=current_user.email, created_at=current_user.created_at)
+    return UserResponse(
+        id=str(current_user.id),
+        email=current_user.email,
+        created_at=current_user.created_at,
+    )
