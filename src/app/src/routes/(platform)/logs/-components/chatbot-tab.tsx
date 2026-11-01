@@ -64,11 +64,11 @@ const STARTER_MESSAGES: StarterMessage[] = [
 const MAX_PERSISTED_MESSAGES = 500;
 const MAX_MESSAGE_CONTENT_LENGTH = 100_000;
 
-function trimChatMessages<T>(messages: T[]) {
+function trimChatMessages<T>(messages: readonly T[]) {
   return messages.slice(-MAX_PERSISTED_MESSAGES);
 }
 
-function toPersistedMessages(messages: UIMessage[]) {
+function toPersistedMessages(messages: readonly UIMessage[]) {
   return trimChatMessages(messages)
     .filter((message) => message.role === "user" || message.role === "assistant")
     .map((message) => ({
@@ -136,7 +136,7 @@ type Suggestion = {
   prompt: string;
 };
 
-function messagesEqual(a: UIMessage[], b: UIMessage[]) {
+function messagesEqual(a: readonly UIMessage[], b: readonly UIMessage[]) {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     if (a[i].id !== b[i].id) return false;

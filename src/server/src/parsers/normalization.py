@@ -165,15 +165,15 @@ def parse_timestamp(value: Any) -> datetime | None:
             return value.replace(tzinfo=UTC)
         return value.astimezone(UTC)
     if isinstance(value, (int, float)):
-        # Unix milliseconds (13 digits, roughly post-2001)
-        if value > 10_000_000_000:  # > 1000 seconds from epoch
-            # Treat as milliseconds
-            dt = datetime.fromtimestamp(value / 1000.0, tz=UTC)
-            return dt
-        # Unix seconds
-        if 946_684_800 <= value <= 4_102_444_800:  # 2000-2100
-            dt = datetime.fromtimestamp(value, tz=UTC)
-            return dt
+        try:
+            # Unix milliseconds (13 digits, roughly post-2001)
+            if value > 10_000_000_000:
+                return datetime.fromtimestamp(value / 1000.0, tz=UTC)
+            # Unix seconds
+            if 946_684_800 <= value <= 4_102_444_800:  # 2000-2100
+                return datetime.fromtimestamp(value, tz=UTC)
+        except (OverflowError, OSError, ValueError):
+            return None
         return None
     if isinstance(value, str):
         stripped = value.strip()

@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
-import sqlparse
 from docx import Document
 from docx.shared import Pt
 from fastapi import (
@@ -52,6 +51,7 @@ from lib.models import (
     LogTableSummary,
     User,
 )
+from lib.sql import QueryValidationError, prepare_query
 from lib.storage import delete_file, download_file, upload_file
 from parsers.extra_grouping import group_rows_by_extra
 from parsers.orchestrator import create_process, enqueue_process, mark_process_failed
@@ -206,12 +206,6 @@ class ReportRequest(BaseModel):
     sections: list[ReportSectionRequest]
 
 
-FORBIDDEN_SQL_KEYWORDS = re.compile(
-    r"^\s*(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE|GRANT|REVOKE)\s",
-    re.IGNORECASE,
-)
-
-# Maximum LIMIT that may be injected into any SQL query for safety.
 _HARD_SQL_LIMIT = 10000
 _SQL_RESULT_LIMIT = 500
 
@@ -229,109 +223,6 @@ _MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE = int(
 # Chat message limits.
 _MAX_PERSISTED_MESSAGES = 500
 _MAX_MESSAGE_CONTENT_LENGTH = 100000
-
-
-def _extract_table_names(parsed: sqlparse.sql.Statement) -> set[str]:
-    """Extract table names referenced in a parsed SQL statement."""
-    tables: set[str] = set()
-
-    def is_ignorable(token: sqlparse.sql.Token) -> bool:
-        return bool(token.is_whitespace or token.ttype in sqlparse.tokens.Comment)
-
-    def extract_from_token(token: sqlparse.sql.Token) -> None:
-        if isinstance(token, sqlparse.sql.Identifier):
-            name = token.get_real_name()
-            if name:
-                tables.add(name)
-        elif isinstance(token, sqlparse.sql.IdentifierList):
-            for identifier in token.get_identifiers():
-                name = identifier.get_real_name()
-                if name:
-                    tables.add(name)
-        elif token.ttype is sqlparse.tokens.Name:
-            tables.add(token.value)
-        elif isinstance(token, sqlparse.sql.Where):
-            # Stop traversal at WHERE clause - table names can't appear there
-            return
-        elif isinstance(token, sqlparse.sql.Parenthesis):
-            inner = token.value.strip()[1:-1].strip()
-            for statement in sqlparse.parse(inner):
-                tables.update(_extract_table_names(statement))
-
-    if hasattr(parsed, "get_type") and parsed.get_type() == "SELECT":
-        from_seen = False
-        for token in parsed.tokens:
-            if is_ignorable(token):
-                continue
-            if token.ttype is sqlparse.tokens.Keyword and token.value.upper() in {
-                "FROM",
-                "JOIN",
-                "INNER JOIN",
-                "LEFT JOIN",
-                "RIGHT JOIN",
-                "FULL JOIN",
-                "LEFT OUTER JOIN",
-                "RIGHT OUTER JOIN",
-                "FULL OUTER JOIN",
-                "CROSS JOIN",
-                "NATURAL JOIN",
-            }:
-                from_seen = True
-                continue
-            if from_seen:
-                extract_from_token(token)
-                from_seen = False
-            if token.ttype is sqlparse.tokens.Keyword and token.value.upper() in {
-                "WHERE",
-                "GROUP",
-                "ORDER",
-                "HAVING",
-                "LIMIT",
-                "OFFSET",
-            }:
-                break
-    return tables
-
-
-def _validate_table_allowlist(sql_text: str, allowed_tables: set[str]) -> str | None:
-    """Validate that all tables referenced in the SQL are in the allowed set.
-
-    Returns an error message string if validation fails, or None on success.
-    """
-    parsed = sqlparse.parse(sql_text)
-    if len(parsed) != 1:
-        return "Only a single SELECT statement is allowed."
-
-    for statement in parsed:
-        refs = _extract_table_names(statement)
-        if not refs:
-            return "Query must reference at least one table in this log group."
-        disallowed = refs - allowed_tables
-        if disallowed:
-            return (
-                f"Query references disallowed tables: {', '.join(sorted(disallowed))}."
-            )
-
-    return None
-
-
-def _inject_sql_limit(sql_text: str, max_rows: int = _HARD_SQL_LIMIT) -> str:
-    """Inject a LIMIT clause into a SELECT if one is not already present."""
-    parsed = sqlparse.parse(sql_text)
-    if not parsed:
-        return sql_text
-
-    stmt = parsed[0]
-    if stmt.get_type() != "SELECT":
-        return sql_text
-
-    limit_match = re.search(r"\blimit\s+(\d+)\b", sql_text, flags=re.IGNORECASE)
-    if limit_match:
-        requested = int(limit_match.group(1))
-        capped = min(requested, max_rows)
-        return f"{sql_text[: limit_match.start(1)]}{capped}{sql_text[limit_match.end(1) :]}"
-
-    return f"{sql_text.rstrip(';').rstrip()} LIMIT {max_rows};"
 
 
 QUERY_RESULT_LIMIT = _SQL_RESULT_LIMIT
@@ -1127,7 +1018,7 @@ async def upload_log_files(
         )
     if len(files) > _MAX_UPLOAD_FILES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"Too many files. Upload at most {_MAX_UPLOAD_FILES} files at a time.",
         )
 
@@ -1135,6 +1026,7 @@ async def upload_log_files(
     process_ids: list[str] = []
     outcomes: list[FileProcessOutcomeResponse] = []
     total_bytes = 0
+    uploads: list[tuple[str, str, bytes]] = []
 
     for file in files:
         filename = (file.filename or "uploaded.log").strip() or "uploaded.log"
@@ -1142,16 +1034,18 @@ async def upload_log_files(
         file_data = await file.read(_MAX_UPLOAD_BYTES + 1)
         if len(file_data) > _MAX_UPLOAD_BYTES:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=f"File '{filename}' exceeds the {_MAX_UPLOAD_BYTES} byte upload limit.",
             )
         total_bytes += len(file_data)
         if total_bytes > _MAX_UPLOAD_BYTES:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=f"Upload exceeds the {_MAX_UPLOAD_BYTES} byte total limit.",
             )
+        uploads.append((filename, content_type, file_data))
 
+    for filename, content_type, file_data in uploads:
         asset = upload_file(
             file_data=file_data,
             filename=filename,
@@ -1884,47 +1778,43 @@ def execute_group_query(
     if not sql_text:
         return QueryResponse(status="error", message="SQL query must not be empty.")
 
-    if FORBIDDEN_SQL_KEYWORDS.search(sql_text):
-        return QueryResponse(status="error", message="Only SELECT queries are allowed.")
-
-    parsed = sqlparse.parse(sql_text)
-    for statement in parsed:
-        if statement.get_type() != "SELECT":
-            return QueryResponse(
-                status="error",
-                message=f"Statement type '{statement.get_type()}' is not allowed. Only SELECT is permitted.",
-            )
-
     allowed_tables = _get_group_table_names(database, str(group.id))
     if not allowed_tables:
         return QueryResponse(
             status="error", message="No tables are available for this log group."
         )
 
-    table_error = _validate_table_allowlist(sql_text, allowed_tables)
-    if table_error:
-        return QueryResponse(status="error", message=table_error)
-
-    sql_text = _inject_sql_limit(sql_text, max_rows=QUERY_RESULT_LIMIT)
-
     start_time = time.monotonic()
     megabase_database = MegabaseSessionLocal()
     try:
-        init_megabase(megabase_database)
-        try:
+        dialect = megabase_database.get_bind().dialect.name
+        if dialect == "postgresql":
+            megabase_database.execute(sa_text("SET TRANSACTION READ ONLY"))
             megabase_database.execute(sa_text("SET LOCAL statement_timeout = '5000ms'"))
-        except Exception:
-            logger.debug("Could not set megabase statement timeout", exc_info=True)
-        result = megabase_database.execute(sa_text(sql_text))
+            schema = megabase_database.execute(sa_text("SELECT current_schema()"))
+            schema_name = schema.scalar_one()
+            if not schema_name:
+                raise QueryValidationError(
+                    "No database schema is available for log queries."
+                )
+        else:
+            schema_name = "main"
+        sql_text = prepare_query(
+            sql_text, allowed_tables, schema_name, dialect, QUERY_RESULT_LIMIT
+        )
+        # SQLAlchemy text() treats colon-prefixed log strings as bind parameters.
+        # Psycopg still requires literal percent signs to be escaped without binds.
+        driver_sql = (
+            sql_text.replace("%", "%%") if dialect == "postgresql" else sql_text
+        )
+        result = megabase_database.connection().exec_driver_sql(driver_sql)
         raw_columns = list(result.keys())
         raw_rows = result.fetchall()
         elapsed_ms = (time.monotonic() - start_time) * 1000
 
         columns = [str(col) for col in raw_columns]
-        limited_rows = raw_rows
-
         serializable_rows: list[list[Any]] = []
-        for row in limited_rows:
+        for row in raw_rows:
             serializable_row: list[Any] = []
             for value in row:
                 if isinstance(value, (dict, list)):
@@ -1943,6 +1833,8 @@ def execute_group_query(
             execution_time_ms=round(elapsed_ms, 2),
             message=f"Returned {len(serializable_rows)} of {len(raw_rows)} rows.",
         )
+    except QueryValidationError as error:
+        return QueryResponse(status="error", message=str(error))
     except Exception as error:
         elapsed_ms = (time.monotonic() - start_time) * 1000
         logger.exception("SQL query failed for entry %s", group_id)

@@ -1,32 +1,26 @@
-# Editor configurations
-.vs/
-.idea/
-*.iml
-
-# Build files
-.tanstack/
-.wrangler/
-node_modules/
-dist/
-build/
-out/
-coverage/
-.venv/
-*.egg-info/
-*.tsbuildinfo
 *.d.ts
+*.egg-info/
+*.iml
+*.tsbuildinfo
+.DS_Store
+.env*
+.idea/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
-__pycache__/
-
-# User files
-.env*
-!.env*.template
-
-# Miscellaneous files
+.tanstack/
 .tmp/
-.DS_Store
+.venv/
+.vs/
+.wrangler/
 Desktop.ini
 Thumbs.db
+__pycache__/
+build/
+coverage/
+dist/
+node_modules/
+out/
+
+!.env*.template
 !.gitkeep

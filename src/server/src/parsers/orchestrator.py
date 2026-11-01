@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import bz2
 import csv
 import gzip
 import io
 import json
 import logging
+import lzma
 import os
+import struct
 import tarfile
 import uuid
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time
 from typing import Any
@@ -407,8 +411,30 @@ def _decode_hex_dump(raw_bytes: bytes) -> str:
         return raw_bytes.decode("utf-8", errors="ignore")
 
 
+class _ArchiveBudget:
+    def __init__(self) -> None:
+        self.members = 0
+        self.total_bytes = 0
+
+    def add(self, size: int) -> None:
+        if size > MAX_ARCHIVE_MEMBER_SIZE:
+            raise ValueError(f"Archive member exceeds {MAX_ARCHIVE_MEMBER_SIZE} bytes.")
+        if self.members >= MAX_ARCHIVE_MEMBERS:
+            raise ValueError(f"Archive exceeds {MAX_ARCHIVE_MEMBERS} members.")
+        if self.total_bytes + size > MAX_ARCHIVE_TOTAL_SIZE:
+            raise ValueError(
+                f"Archive expansion exceeds {MAX_ARCHIVE_TOTAL_SIZE} bytes."
+            )
+        self.members += 1
+        self.total_bytes += size
+
+
 def _decode_payload(
-    filename: str, raw_bytes: bytes, *, depth: int = 0
+    filename: str,
+    raw_bytes: bytes,
+    *,
+    depth: int = 0,
+    budget: _ArchiveBudget | None = None,
 ) -> list[FileInput]:
     """Decode *raw_bytes* into one or more ``FileInput`` objects.
 
@@ -418,26 +444,36 @@ def _decode_payload(
     independently classified as text or binary.
     """
     if depth > MAX_ARCHIVE_DEPTH:
-        logger.warning("Archive depth limit reached while decoding %s", filename)
+        if raw_bytes.startswith((b"PK\x03\x04", b"\x1f\x8b\x08")) or (
+            len(raw_bytes) > 262 and raw_bytes[257:262] == b"ustar"
+        ):
+            raise ValueError(f"Archive nesting exceeds {MAX_ARCHIVE_DEPTH} levels.")
         return [_decode_payload_to_file_input(filename, raw_bytes)]
 
-    workbook_inputs = _decode_xlsx_payload(filename, raw_bytes)
+    budget = budget or _ArchiveBudget()
+    previous_budget = (budget.members, budget.total_bytes)
+    workbook_inputs = _decode_xlsx_payload(filename, raw_bytes, budget)
     if workbook_inputs:
         return workbook_inputs
+    budget.members, budget.total_bytes = previous_budget
 
-    archive_members = _extract_archive_members(filename, raw_bytes)
+    archive_members = _extract_archive_members(filename, raw_bytes, budget)
     if archive_members:
         expanded: list[FileInput] = []
         for member_name, member_bytes in archive_members:
             synthetic_name = f"{filename}:{member_name}"
             expanded.extend(
-                _decode_payload(synthetic_name, member_bytes, depth=depth + 1)
+                _decode_payload(
+                    synthetic_name, member_bytes, depth=depth + 1, budget=budget
+                )
             )
         return expanded
     return [_decode_payload_to_file_input(filename, raw_bytes)]
 
 
-def _decode_xlsx_payload(filename: str, raw_bytes: bytes) -> list[FileInput]:
+def _decode_xlsx_payload(
+    filename: str, raw_bytes: bytes, budget: _ArchiveBudget
+) -> list[FileInput]:
     """Convert an Excel workbook into one text ``FileInput`` per sheet.
 
     XLSX files are ZIP containers internally, so this must run before generic
@@ -446,6 +482,15 @@ def _decode_xlsx_payload(filename: str, raw_bytes: bytes) -> list[FileInput]:
     """
 
     if not _looks_like_xlsx(filename, raw_bytes):
+        return []
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
+            for info in zf.infolist():
+                if not info.is_dir():
+                    budget.add(info.file_size)
+                    _read_zip_member(zf, info, raw_bytes)
+    except zipfile.BadZipFile:
         return []
 
     try:
@@ -469,20 +514,14 @@ def _decode_xlsx_payload(filename: str, raw_bytes: bytes) -> list[FileInput]:
             cell_count = 0
             for index, row in enumerate(worksheet.iter_rows(values_only=True), start=1):
                 if index > MAX_XLSX_ROWS_PER_SHEET:
-                    logger.warning(
-                        "Workbook sheet %s was truncated at %d rows",
-                        worksheet.title,
-                        MAX_XLSX_ROWS_PER_SHEET,
+                    raise ValueError(
+                        f"Workbook sheet '{worksheet.title}' exceeds {MAX_XLSX_ROWS_PER_SHEET} rows."
                     )
-                    break
                 cell_count += len(row)
                 if cell_count > MAX_XLSX_CELLS_PER_SHEET:
-                    logger.warning(
-                        "Workbook sheet %s was truncated at %d cells",
-                        worksheet.title,
-                        MAX_XLSX_CELLS_PER_SHEET,
+                    raise ValueError(
+                        f"Workbook sheet '{worksheet.title}' exceeds {MAX_XLSX_CELLS_PER_SHEET} cells."
                     )
-                    break
                 rows.append(row)
             trimmed_rows = _trim_empty_xlsx_rows(rows)
             if not trimmed_rows:
@@ -562,43 +601,105 @@ def _serialize_xlsx_cell(value: Any) -> Any:
     return value
 
 
-def _extract_archive_members(
-    filename: str, raw_bytes: bytes
-) -> list[tuple[str, bytes]]:
-    total_size = 0
+def _read_zip_member(
+    zf: zipfile.ZipFile, info: zipfile.ZipInfo, raw_bytes: bytes
+) -> bytes:
+    # ZipFile.open validates names, encryption, and overlapping entries. Read
+    # the compressed stream separately so forged uncompressed sizes cannot
+    # make ZipExtFile silently truncate a member before checking its CRC.
+    with zf.open(info):
+        pass
+    offset = info.header_offset
+    if offset < 0 or offset + 30 > len(raw_bytes):
+        raise ValueError(f"Invalid archive member '{info.filename}'.")
+    header = struct.unpack_from("<IHHHHHIIIHH", raw_bytes, offset)
+    if (
+        header[0] != 0x04034B50
+        or header[2] != info.flag_bits
+        or header[3] != info.compress_type
+    ):
+        raise ValueError(f"Invalid archive member '{info.filename}'.")
+    start = offset + 30 + header[9] + header[10]
+    end = start + info.compress_size
+    if end > len(raw_bytes):
+        raise ValueError(f"Incomplete archive member '{info.filename}'.")
+    compressed = raw_bytes[start:end]
 
-    def can_accept_member(size: int) -> bool:
-        return (
-            size <= MAX_ARCHIVE_MEMBER_SIZE
-            and total_size + size <= MAX_ARCHIVE_TOTAL_SIZE
+    try:
+        if info.compress_type == zipfile.ZIP_STORED:
+            data = compressed
+        else:
+            if info.compress_type == zipfile.ZIP_DEFLATED:
+                decoder = zlib.decompressobj(-15)
+            elif info.compress_type == zipfile.ZIP_BZIP2:
+                decoder = bz2.BZ2Decompressor()
+            elif info.compress_type == zipfile.ZIP_LZMA:
+                if (
+                    len(compressed) < 9
+                    or int.from_bytes(compressed[2:4], "little") != 5
+                ):
+                    raise ValueError("Invalid LZMA properties.")
+                properties = compressed[4]
+                lc = properties % 9
+                lp = (properties // 9) % 5
+                pb = properties // 45
+                dictionary_size = int.from_bytes(compressed[5:9], "little")
+                if pb > 4 or dictionary_size > MAX_ARCHIVE_TOTAL_SIZE:
+                    raise ValueError("Unsupported LZMA properties.")
+                decoder = lzma.LZMADecompressor(
+                    format=lzma.FORMAT_RAW,
+                    filters=[
+                        {
+                            "id": lzma.FILTER_LZMA1,
+                            "dict_size": max(dictionary_size, 4096),
+                            "lc": lc,
+                            "lp": lp,
+                            "pb": pb,
+                        }
+                    ],
+                )
+                compressed = compressed[9:]
+            else:
+                raise ValueError("Unsupported ZIP compression method.")
+
+            data = decoder.decompress(compressed, info.file_size + 1)
+            if not decoder.eof or decoder.unused_data:
+                raise ValueError("Incomplete or oversized compressed stream.")
+    except (EOFError, OSError, zlib.error) as error:
+        raise ValueError(
+            f"Could not decode archive member '{info.filename}'."
+        ) from error
+
+    if len(data) != info.file_size or zlib.crc32(data) != info.CRC:
+        raise ValueError(
+            f"Invalid size or checksum for archive member '{info.filename}'."
         )
+    return data
+
+
+def _extract_archive_members(
+    filename: str, raw_bytes: bytes, budget: _ArchiveBudget | None = None
+) -> list[tuple[str, bytes]]:
+    budget = budget or _ArchiveBudget()
 
     if raw_bytes.startswith(b"PK\x03\x04"):
         with zipfile.ZipFile(io.BytesIO(raw_bytes)) as zf:
             members: list[tuple[str, bytes]] = []
             for info in zf.infolist():
-                if len(members) >= MAX_ARCHIVE_MEMBERS:
-                    break
                 if info.is_dir():
                     continue
-                if not can_accept_member(info.file_size):
-                    continue
-                member_bytes = zf.read(info.filename)
-                if not can_accept_member(len(member_bytes)):
-                    continue
-                total_size += len(member_bytes)
+                budget.add(info.file_size)
+                member_bytes = _read_zip_member(zf, info, raw_bytes)
                 members.append((info.filename, member_bytes))
             return members
 
     if raw_bytes.startswith(b"\x1f\x8b\x08"):
-        output = io.BytesIO()
+        limit = min(
+            MAX_ARCHIVE_MEMBER_SIZE, MAX_ARCHIVE_TOTAL_SIZE - budget.total_bytes
+        )
         with gzip.GzipFile(fileobj=io.BytesIO(raw_bytes)) as gz:
-            while output.tell() <= MAX_ARCHIVE_MEMBER_SIZE:
-                chunk = gz.read(1024 * 1024)
-                if not chunk:
-                    break
-                output.write(chunk)
-        decompressed = output.getvalue()[:MAX_ARCHIVE_MEMBER_SIZE]
+            decompressed = gz.read(limit + 1)
+        budget.add(len(decompressed))
         base_name = (
             filename[:-3]
             if filename.lower().endswith(".gz")
@@ -609,20 +710,16 @@ def _extract_archive_members(
     if len(raw_bytes) > 262 and raw_bytes[257:262] == b"ustar":
         members = []
         with tarfile.open(fileobj=io.BytesIO(raw_bytes), mode="r:*") as tf:
-            for member in tf.getmembers():
-                if len(members) >= MAX_ARCHIVE_MEMBERS:
-                    break
+            for member in tf:
                 if not member.isfile():
                     continue
-                if not can_accept_member(member.size):
-                    continue
+                budget.add(member.size)
                 extracted = tf.extractfile(member)
                 if extracted is None:
-                    continue
-                member_bytes = extracted.read(MAX_ARCHIVE_MEMBER_SIZE + 1)
-                if not can_accept_member(len(member_bytes)):
-                    continue
-                total_size += len(member_bytes)
+                    raise ValueError(f"Could not read archive member '{member.name}'.")
+                member_bytes = extracted.read(member.size + 1)
+                if len(member_bytes) != member.size:
+                    raise ValueError(f"Incomplete archive member '{member.name}'.")
                 members.append((member.name, member_bytes))
         return members
 

@@ -94,6 +94,25 @@ async function parseJsonResponse<T>(response: Response) {
   return (await response.json()) as T;
 }
 
+async function withAuthLock<T>(action: (coordinated: boolean) => Promise<T>): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (!locks) {
+    return action(false);
+  }
+  let acquired = false;
+  try {
+    return await locks.request("logdog-refresh-token", () => {
+      acquired = true;
+      return action(true);
+    });
+  } catch (error) {
+    if (!acquired) {
+      return action(false);
+    }
+    throw error;
+  }
+}
+
 export async function register(payload: RegisterPayload) {
   const response = await $fetch("/auth/register", {
     method: "POST",
@@ -124,42 +143,88 @@ export async function login(payload: LoginPayload) {
   return tokens;
 }
 
-export async function refreshTokens(refreshToken?: string) {
-  const tokenToUse = refreshToken ?? getRefreshToken();
-  if (!tokenToUse) {
-    throw new Error("Refresh token is missing.");
-  }
+export function createTokenRefresher() {
+  let refreshPromise: Promise<TokenResponse> | null = null;
+  return function refreshTokens(refreshToken?: string) {
+    if (refreshPromise) {
+      return refreshPromise;
+    }
 
-  const response = await $fetch("/auth/refresh", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ refresh_token: tokenToUse }),
-  });
+    const tokenToUse = refreshToken ?? getRefreshToken();
+    if (!tokenToUse) {
+      return Promise.reject(new Error("Refresh token is missing."));
+    }
+    const cookieBound = getRefreshToken() === tokenToUse;
 
-  const tokens = await parseJsonResponse<TokenResponse>(response);
-  setAuthTokens({
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-  });
+    const currentTokens = (): TokenResponse => {
+      const accessToken = getAccessToken();
+      const currentRefreshToken = getRefreshToken();
+      if (!accessToken || !currentRefreshToken) {
+        throw new Error("Session changed during token refresh.");
+      }
+      return { access_token: accessToken, refresh_token: currentRefreshToken, token_type: "bearer" };
+    };
 
-  return tokens;
+    const performRefresh = async (coordinated: boolean): Promise<TokenResponse> => {
+      if (cookieBound && getRefreshToken() !== tokenToUse) {
+        return currentTokens();
+      }
+      const response = await $fetch("/auth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: tokenToUse }),
+      });
+
+      if (!response.ok) {
+        const latest = getRefreshToken();
+        if (cookieBound && latest && latest !== tokenToUse) {
+          return currentTokens();
+        }
+        if (
+          coordinated &&
+          cookieBound &&
+          latest === tokenToUse &&
+          (response.status === 401 || response.status === 403)
+        ) {
+          clearAuthTokens();
+        }
+        return parseJsonResponse<TokenResponse>(response);
+      }
+
+      const tokens = await parseJsonResponse<TokenResponse>(response);
+      if (cookieBound && getRefreshToken() !== tokenToUse) {
+        return currentTokens();
+      }
+      setAuthTokens({ accessToken: tokens.access_token, refreshToken: tokens.refresh_token });
+      return tokens;
+    };
+
+    refreshPromise = withAuthLock(performRefresh).finally(() => {
+      refreshPromise = null;
+    });
+    return refreshPromise;
+  };
 }
 
-export async function logout() {
-  const refreshToken = getRefreshToken();
-  const response = await $fetch("/auth/logout", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
+export const refreshTokens = createTokenRefresher();
 
-  const payload = await parseJsonResponse<MessageResponse>(response);
-  clearAuthTokens();
-  return payload;
+export function logout() {
+  return withAuthLock(async () => {
+    const refreshToken = getRefreshToken();
+    const response = await $fetch("/auth/logout", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+
+    const payload = await parseJsonResponse<MessageResponse>(response);
+    if (getRefreshToken() === refreshToken) {
+      clearAuthTokens();
+    }
+    return payload;
+  });
 }
 
 export async function getMe() {

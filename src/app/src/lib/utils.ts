@@ -1,38 +1,10 @@
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 
-import { clearAuthTokens, getAccessToken, getRefreshToken, setAuthTokens } from "#/lib/auth";
-
-type TokenResponse = {
-  access_token: string;
-  refresh_token: string;
-};
-
-let refreshPromise: Promise<void> | null = null;
+import { getAccessToken, getRefreshToken, refreshTokens } from "#/lib/auth";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
-}
-
-async function refreshAccessToken() {
-  const refreshToken = getRefreshToken();
-  if (!refreshToken) {
-    throw new Error("Refresh token is missing.");
-  }
-
-  const response = await fetch("/api/auth/refresh", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
-
-  if (!response.ok) {
-    clearAuthTokens();
-    throw new Error(`Token refresh failed (${response.status}).`);
-  }
-
-  const tokens = (await response.json()) as TokenResponse;
-  setAuthTokens({ accessToken: tokens.access_token, refreshToken: tokens.refresh_token });
 }
 
 function shouldRetryWithRefresh(path: string, response: Response) {
@@ -51,6 +23,7 @@ function withAuthHeaders(init?: RequestInit) {
 }
 
 export const $fetch = async (path: string, init?: RequestInit) => {
+  const previousAccessToken = getAccessToken();
   const headers = withAuthHeaders(init);
 
   const response = await fetch(`/api${path}`, {
@@ -62,10 +35,14 @@ export const $fetch = async (path: string, init?: RequestInit) => {
     return response;
   }
 
-  refreshPromise ??= refreshAccessToken().finally(() => {
-    refreshPromise = null;
-  });
-  await refreshPromise;
+  const latestAccessToken = getAccessToken();
+  if (
+    new Headers(init?.headers).has("Authorization") ||
+    !latestAccessToken ||
+    latestAccessToken === previousAccessToken
+  ) {
+    await refreshTokens();
+  }
 
   return fetch(`/api${path}`, {
     ...init,

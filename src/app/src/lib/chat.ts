@@ -597,7 +597,8 @@ function createLogChatServerTools(options: { entryId: string; origin: string; au
       dialect: "SQLAlchemy backend SQL dialect",
       notes: [
         "Use double quotes around table and column identifiers.",
-        "Use SELECT-only queries.",
+        "Use read-only SELECT queries against tables in this log group.",
+        "Use standard aggregate, date, numeric, and text functions; avoid custom functions.",
         "Prefer CAST(AVG(...)) over ROUND(...) for compatibility.",
       ],
       commands: [
@@ -610,11 +611,6 @@ function createLogChatServerTools(options: { entryId: string; origin: string; au
           name: "row_count",
           purpose: "Check table size.",
           sql: `SELECT COUNT(*) AS row_count FROM ${tableTarget};`,
-        },
-        {
-          name: "column_types",
-          purpose: "Inspect schema metadata from information_schema.",
-          sql: 'SELECT "column_name", "data_type" FROM information_schema.columns WHERE "table_name" = \'<table_name>\' ORDER BY "ordinal_position";',
         },
         {
           name: "value_distribution",

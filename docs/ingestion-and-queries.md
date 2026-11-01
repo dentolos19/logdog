@@ -1,0 +1,5 @@
+# Ingestion and Queries
+
+Uploads are checked as a batch before any file is saved. Archives and workbook contents share limits for member size, member count, total expanded bytes, and nesting depth. If a limit is exceeded or an archive member is malformed, processing fails instead of silently omitting or truncating data. The `LOGDOG_MAX_ARCHIVE_MEMBER_SIZE`, `LOGDOG_MAX_ARCHIVE_MEMBERS`, `LOGDOG_MAX_ARCHIVE_TOTAL_SIZE`, and `LOGDOG_MAX_ARCHIVE_DEPTH` environment variables control these limits. `LOGDOG_MAX_XLSX_ROWS_PER_SHEET` and `LOGDOG_MAX_XLSX_CELLS_PER_SHEET` also limit workbook rows and cells.
+
+Chat SQL queries are read-only and may reference only tables belonging to the current log group, including inside subqueries and common table expressions. A restricted set of built-in aggregate, date, text, numeric, and window functions is supported. Custom functions, custom operators, and database metadata queries are rejected. Results are limited to 500 rows, and PostgreSQL queries have a five-second timeout.

@@ -241,11 +241,6 @@ export async function listLogFiles(groupId: string) {
   return parseJsonResponse<LogFile[]>(response);
 }
 
-export async function getLogFile(groupId: string, fileId: string) {
-  const response = await $fetch(`/logs/${groupId}/files/${fileId}`);
-  return parseJsonResponse<LogFile>(response);
-}
-
 export async function downloadLogFile(groupId: string, fileId: string) {
   const response = await $fetch(`/logs/${groupId}/files/${fileId}/download`);
   if (!response.ok) {
@@ -303,11 +298,6 @@ export async function deleteLogFile(groupId: string, fileId: string) {
 export async function listLogProcesses(groupId: string) {
   const response = await $fetch(`/logs/${groupId}/processes`);
   return parseJsonResponse<LogProcess[]>(response);
-}
-
-export async function getLogProcess(groupId: string, processId: string) {
-  const response = await $fetch(`/logs/${groupId}/processes/${processId}`);
-  return parseJsonResponse<LogProcess>(response);
 }
 
 export async function createLogProcess(groupId: string, payload?: CreateProcessPayload) {
@@ -397,74 +387,4 @@ export async function replaceLogChatMessages(entryId: string, payload: ReplaceCh
   });
 
   return parseJsonResponse<ReplaceChatMessagesResponse>(response);
-}
-
-export type ChatHistoryMessage = {
-  role: string;
-  content: string;
-};
-
-export async function* streamChatWithLogs(
-  entryId: string,
-  message: string,
-  history: ChatHistoryMessage[],
-  signal?: AbortSignal,
-): AsyncGenerator<string, void, unknown> {
-  const response = await $fetch(`/logs/${entryId}/chat`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ message, history }),
-    signal,
-  });
-
-  if (!response.ok) {
-    const payload = await response.text();
-    throw new Error(`Chat request failed (${response.status}): ${payload}`);
-  }
-
-  if (response.body === null) {
-    throw new Error("Chat response body is empty.");
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith("data: ")) {
-          continue;
-        }
-
-        const data = trimmed.slice(6);
-        if (data === "[DONE]") {
-          return;
-        }
-
-        try {
-          const parsed = JSON.parse(data) as { token?: string };
-          if (typeof parsed.token === "string") {
-            yield parsed.token;
-          }
-        } catch {
-          // Ignore malformed SSE lines.
-        }
-      }
-    }
-  } finally {
-    reader.releaseLock();
-  }
 }

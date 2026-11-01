@@ -5,9 +5,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { DataTable } from "../src/components/ui/data-table";
 
+type Row = { name: string };
+
 test("Table v9 retains local pagination and escapes cell content", () => {
   const html = renderToStaticMarkup(
-    createElement(DataTable, {
+    createElement(DataTable<Row>, {
       columns: [{ accessorKey: "name", header: "Name" }],
       data: Array.from({ length: 12 }, (_, index) => ({ name: index === 0 ? "<script>" : `Record ${index}` })),
     }),
@@ -20,7 +22,7 @@ test("Table v9 retains local pagination and escapes cell content", () => {
 
 test("Table v9 retains empty results", () => {
   const html = renderToStaticMarkup(
-    createElement(DataTable, {
+    createElement(DataTable<Row>, {
       columns: [{ accessorKey: "name", header: "Name" }],
       data: [],
     }),
@@ -30,7 +32,7 @@ test("Table v9 retains empty results", () => {
 
 test("Table v9 applies controlled sorting and filtering", () => {
   const html = renderToStaticMarkup(
-    createElement(DataTable, {
+    createElement(DataTable<Row>, {
       columns: [{ accessorKey: "name", header: "Name" }],
       data: [{ name: "Alpha One" }, { name: "Beta" }, { name: "Alpha Two" }],
       state: { sorting: [{ id: "name", desc: true }], columnFilters: [{ id: "name", value: "Alpha" }] },

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -9,18 +11,18 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWTError
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from environment import SECRET_KEY
 from lib.database import get_database
-from lib.models import User
+from lib.models import RevokedRefreshToken, User
 
 ACCESS_TOKEN_EXPIRES_MINUTES = 30
 REFRESH_TOKEN_EXPIRES_DAYS = 7
 JWT_ALGORITHM = "HS256"
 MAX_BCRYPT_PASSWORD_BYTES = 72
-_REVOKED_REFRESH_TOKEN_IDS: set[str] = set()
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -112,7 +114,22 @@ def create_refresh_token(subject: str):
     )
 
 
-def decode_token_payload(token: str, expected_type: str):
+def _revocation_hash(token: str, payload: dict[str, object]) -> str:
+    identifier = payload.get("jti")
+    if isinstance(identifier, str) and identifier:
+        key = json.dumps(
+            ["jti", payload.get("sub"), payload.get("type"), identifier],
+            separators=(",", ":"),
+        )
+    else:
+        # Legacy tokens may have no jti; the signature spelling is not signed.
+        key = "legacy:" + token.rsplit(".", 1)[0]
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def decode_token_payload(
+    token: str, expected_type: str, database: Session | None = None
+):
     try:
         payload = jwt.decode(
             token, SECRET_KEY.get_secret_value(), algorithms=[JWT_ALGORITHM]
@@ -135,8 +152,12 @@ def decode_token_payload(token: str, expected_type: str):
         )
 
     if expected_type == "refresh":
-        token_id = str(payload.get("jti") or token)
-        if token_id in _REVOKED_REFRESH_TOKEN_IDS:
+        if database is None:
+            raise ValueError(
+                "A database session is required to validate refresh tokens."
+            )
+        token_hash = _revocation_hash(token, payload)
+        if database.get(RevokedRefreshToken, token_hash) is not None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Refresh token has been revoked.",
@@ -145,18 +166,52 @@ def decode_token_payload(token: str, expected_type: str):
     return payload
 
 
-def decode_token(token: str, expected_type: str):
-    payload = decode_token_payload(token, expected_type)
+def decode_token(token: str, expected_type: str, database: Session | None = None):
+    payload = decode_token_payload(token, expected_type, database)
     subject = str(payload.get("sub") or "")
     return subject
 
 
-def revoke_refresh_token(token: str) -> None:
+def _record_revocation(token: str, payload: dict, database: Session) -> bool:
+    expires_at = None
+    if payload.get("exp") is not None:
+        try:
+            expires_at = datetime.fromtimestamp(int(payload["exp"]), tz=UTC)
+        except (OverflowError, OSError, TypeError, ValueError):
+            # Preserve revocation for a legacy token with an unrepresentable expiry.
+            pass
+
     try:
-        payload = decode_token_payload(token, expected_type="refresh")
+        database.execute(
+            delete(RevokedRefreshToken).where(
+                RevokedRefreshToken.expires_at <= datetime.now(UTC)
+            )
+        )
+        database.add(
+            RevokedRefreshToken(
+                token_hash=_revocation_hash(token, payload),
+                expires_at=expires_at,
+            )
+        )
+        database.flush()
+        if expires_at is not None and expires_at <= datetime.now(UTC):
+            database.rollback()
+            return False
+        database.commit()
+    except IntegrityError:
+        database.rollback()
+        return False
+    return expires_at is None or expires_at > datetime.now(UTC)
+
+
+def revoke_refresh_token(token: str, database: Session) -> bool:
+    try:
+        payload = decode_token_payload(
+            token, expected_type="refresh", database=database
+        )
     except HTTPException:
-        return
-    _REVOKED_REFRESH_TOKEN_IDS.add(str(payload.get("jti") or token))
+        return False
+    return _record_revocation(token, payload, database)
 
 
 def _normalize_email(email: str):
@@ -249,7 +304,10 @@ def login(payload: LoginRequest, database: Session = Depends(get_database)):
 
 @router.post("/refresh", response_model=TokenResponse)
 def refresh(payload: RefreshRequest, database: Session = Depends(get_database)):
-    user_id = decode_token(payload.refresh_token, expected_type="refresh")
+    token_payload = decode_token_payload(
+        payload.refresh_token, expected_type="refresh", database=database
+    )
+    user_id = str(token_payload["sub"])
     user = database.query(User).filter(User.id == _uuid_or_raw(user_id)).first()
     if user is None:
         raise HTTPException(
@@ -257,7 +315,11 @@ def refresh(payload: RefreshRequest, database: Session = Depends(get_database)):
         )
 
     normalized_user_id = str(user.id)
-    revoke_refresh_token(payload.refresh_token)
+    if not _record_revocation(payload.refresh_token, token_payload, database):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token has been revoked.",
+        )
     return TokenResponse(
         access_token=create_access_token(subject=normalized_user_id),
         refresh_token=create_refresh_token(subject=normalized_user_id),
@@ -265,9 +327,11 @@ def refresh(payload: RefreshRequest, database: Session = Depends(get_database)):
 
 
 @router.post("/logout", response_model=MessageResponse)
-def logout(payload: LogoutRequest | None = None):
+def logout(
+    payload: LogoutRequest | None = None, database: Session = Depends(get_database)
+):
     if payload is not None and payload.refresh_token:
-        revoke_refresh_token(payload.refresh_token)
+        revoke_refresh_token(payload.refresh_token, database)
     return MessageResponse(message="Logged out.")
 
 

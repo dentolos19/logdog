@@ -27,6 +27,15 @@ class User(Base):
     files: Mapped[list["LogFile"]] = relationship(back_populates="user")
 
 
+class RevokedRefreshToken(Base):
+    __tablename__ = "revoked_refresh_tokens"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), index=True
+    )
+
+
 class Asset(Base):
     __tablename__ = "assets"
 

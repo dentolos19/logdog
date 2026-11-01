@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 
-import { clearAuthTokens, getMe, login, logout, refreshTokens, register } from "#/lib/auth";
+import { clearAuthTokens, getMe, getRefreshToken, login, logout, refreshTokens, register } from "#/lib/auth";
 
 type AuthUser = {
   id: string;
@@ -38,7 +38,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await refreshTokens();
     } catch {
-      clearAuthTokens();
       setUser(null);
       return null;
     }
@@ -50,7 +49,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const restore = async () => {
       const me = (await fetchCurrentUser()) ?? (await refreshSession());
       if (me === null) {
-        clearAuthTokens();
         setUser(null);
       }
       setIsLoading(false);
@@ -73,10 +71,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    const refreshToken = getRefreshToken();
     try {
       await logout();
     } catch {
-      clearAuthTokens();
+      if (getRefreshToken() === refreshToken) {
+        clearAuthTokens();
+      }
     }
     setUser(null);
   }, []);

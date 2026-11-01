@@ -1,7 +1,13 @@
 set dotenv-load
+set dotenv-filename := dotenv_path
+set dotenv-override
+
+environment := ""
+dotenv_file := if environment == "" { ".env" } else { ".env." + environment }
+dotenv_path := "src/app/" + dotenv_file
 
 setup mode="": install compose
-    just --no-deps migrate
+    just --no-deps environment={{ quote(environment) }} migrate
     if [ "{{ mode }}" != "prerun" ]; then just decompose; fi
 
 install:
@@ -9,8 +15,8 @@ install:
     cd src/server && uv sync --frozen
 
 start: compose
-    cd src/app && bun run dev & \
-    cd src/server && uv run src/main.py & \
+    cd src/server && uv run --env-file {{ quote(dotenv_file) }} sh -c 'cd ../app && bun run dev' & \
+    cd src/server && uv run --env-file {{ quote(dotenv_file) }} src/main.py & \
     wait
     just decompose
 
@@ -24,7 +30,7 @@ build:
     cd src/app && bun run build
 
 check:
-    cd src/app && bun run check
+    cd src/app && bun lint --fix && bun fmt && bun check --no-script
     cd src/server && uv run ruff check --fix && uv run ruff format && uv run ty check
 
 test:
@@ -33,25 +39,16 @@ test:
 
 migrate: compose
     if [ "${CI:-false}" != "true" ]; then docker compose exec -T database psql -v ON_ERROR_STOP=1 -U logdog -d postgres -f /docker-entrypoint-initdb.d/init.sql; fi
-    cd src/server && uv run alembic upgrade head
+    cd src/server && if [ -f {{ quote(dotenv_file) }} ]; then uv run --env-file {{ quote(dotenv_file) }} alembic upgrade head; else uv run alembic upgrade head; fi
 
 deploy: install build
     #!/usr/bin/env bash
     set -euo pipefail
+    test -f {{ quote(dotenv_path) }}
+    mkdir -p .tmp
+    secrets_file="$(mktemp "$(pwd)/.tmp/deploy-secrets.XXXXXX")"
+    trap 'rm -f "$secrets_file"' EXIT
+    (cd src/server && uv run python ../app/scripts/deploy-secrets.py {{ quote(dotenv_file) }} {{ quote("../app/" + dotenv_file) }}) > "$secrets_file"
+    CI=true just environment={{ quote(environment) }} migrate
     cd src/app
-    secrets=(
-        AWS_ACCESS_KEY_ID
-        AWS_ENDPOINT_URL_S3
-        AWS_REGION
-        AWS_SECRET_ACCESS_KEY
-        DATABASE_URL
-        MEGABASE_URL
-        OPENROUTER_API_KEY
-        OPENROUTER_MODEL
-        OPENROUTER_REFERER
-        OPENROUTER_TITLE
-        SECRET_KEY
-    )
-    for secret in "${secrets[@]}"; do if [[ -z "${!secret:-}" ]]; then echo "Missing secret value: $secret" >&2; exit 1; fi; done
-    node -e 'process.stdout.write(JSON.stringify(Object.fromEntries(process.argv.slice(1).map((name) => [name, process.env[name]]))))' "${secrets[@]}" | bun wrangler secret bulk
-    bun wrangler deploy
+    bun run deploy --prebuilt --secrets-file "$secrets_file"

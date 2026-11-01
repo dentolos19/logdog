@@ -78,10 +78,6 @@ def download_file(
         raise
 
 
-def get_file(asset_id: uuid.UUID, db: Session = Depends(get_database)) -> Asset | None:
-    return db.query(Asset).filter(Asset.id == asset_id).first()
-
-
 def delete_file(asset_id: uuid.UUID, db: Session = Depends(get_database)) -> bool:
     asset = db.query(Asset).filter(Asset.id == asset_id).first()
     if asset is None:

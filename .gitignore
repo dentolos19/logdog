@@ -1,14 +1,10 @@
-# Editor configurations
-.vs/
-.idea/
-
-# User files
-.env*
-!.env*.template
-
-# Miscellaneous files
-.tmp/
 .DS_Store
+.env*
+.idea/
+.tmp/
+.vs/
 Desktop.ini
 Thumbs.db
+
+!.env*.template
 !.gitkeep

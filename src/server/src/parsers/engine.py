@@ -49,76 +49,6 @@ logger = logging.getLogger(__name__)
 # Prompt version for AI parser diagnostics
 AI_PARSER_PROMPT_VERSION = "2.0.0"
 
-# ── Generic line chunking (no format-specific patterns) ─────────────────
-
-MAX_CHUNK_CHARS = 8000
-MAX_CHUNK_LINES = 500
-
-
-def chunk_content(content: str, filename: str = "") -> list[dict[str, Any]]:
-    """Split log content into generic chunks.
-
-    Groups lines by simple heuristics (blank-line separators, size limits),
-    without relying on any format-specific timestamp or header patterns.
-    Each chunk preserves source-filename, start/end line numbers, and raw text.
-    """
-    lines = content.splitlines()
-    if not lines:
-        return []
-
-    chunks: list[dict[str, Any]] = []
-    current_lines: list[str] = []
-    current_size = 0
-
-    for idx, line in enumerate(lines):
-        line_len = len(line) + 1  # +1 for newline
-
-        # Start a new chunk on blank-line boundaries or size thresholds
-        is_blank = not line.strip()
-
-        if is_blank and current_lines and current_size > 0:
-            # Blank line marks a boundary — flush current chunk
-            chunks.append(_make_chunk(current_lines, filename, chunks))
-            current_lines = []
-            current_size = 0
-            continue
-
-        # Skip purely blank lines
-        if is_blank:
-            continue
-
-        # If adding this line exceeds limits, flush first
-        if (current_lines and current_size + line_len > MAX_CHUNK_CHARS) or len(
-            current_lines
-        ) >= MAX_CHUNK_LINES:
-            chunks.append(_make_chunk(current_lines, filename, chunks))
-            current_lines = []
-            current_size = 0
-
-        current_lines.append(line)
-        current_size += line_len
-
-    if current_lines:
-        chunks.append(_make_chunk(current_lines, filename, chunks))
-
-    return chunks
-
-
-def _make_chunk(
-    lines: list[str],
-    filename: str,
-    existing_chunks: list[dict[str, Any]],
-) -> dict[str, Any]:
-    """Build a chunk dict from a group of lines."""
-    prev_end = existing_chunks[-1]["end_line"] if existing_chunks else 0
-    return {
-        "source": filename,
-        "start_line": prev_end + 1,
-        "end_line": prev_end + len(lines),
-        "raw_text": "\n".join(lines),
-    }
-
-
 # ── Generic record normalization (CSV-aware) ───────────────────────────
 
 CSV_DELIMITERS = ",\t|;"
@@ -764,10 +694,7 @@ def _collect_columns(row: dict[str, Any], columns: dict[str, set[Any]]) -> None:
                 columns[key].add(value)
 
 
-def _build_columns(
-    columns: dict[str, set[Any]],
-    rows: list[dict[str, Any]],
-) -> list[ColumnDefinition]:
+def _build_columns(columns: dict[str, set[Any]]) -> list[ColumnDefinition]:
     """Build column definitions from collected data."""
     result = []
     seen_names: set[str] = set()
@@ -800,17 +727,6 @@ def _build_columns(
     return result
 
 
-def _detect_delimiter(line: str) -> str:
-    """Detect CSV delimiter."""
-    delimiters = [",", "\t", "|", ";"]
-    counts = {d: line.count(d) for d in delimiters}
-    return (
-        max(counts, key=lambda delimiter: counts[delimiter])
-        if max(counts.values()) > 0
-        else ","
-    )
-
-
 # ── Embedded content enrichment (cross-format) ──────────────────────────
 
 
@@ -829,23 +745,6 @@ def _flatten_json_object(obj: dict[str, Any], prefix: str = "") -> dict[str, Any
             result[safe_key] = json.dumps(value, ensure_ascii=True)
         else:
             result[safe_key] = str(value)
-    return result
-
-
-def _flatten_json(obj: dict, prefix: str = "") -> dict[str, Any]:
-    """Flatten a JSON object, converting nested dicts/lists to JSON strings."""
-    result = {}
-    for key, value in obj.items():
-        safe_key = sanitize_identifier(f"{prefix}{key}" if prefix else key)
-        if isinstance(value, dict):
-            result[safe_key] = json.dumps(value, ensure_ascii=True)
-        elif isinstance(value, list):
-            if value and isinstance(value[0], dict):
-                result[safe_key] = json.dumps(value, ensure_ascii=True)
-            else:
-                result[safe_key] = ", ".join(str(v) for v in value)
-        else:
-            result[safe_key] = value
     return result
 
 
@@ -1264,7 +1163,7 @@ def _apply_sparsity_control(rows: list[dict[str, Any]]) -> list[ColumnDefinition
     Returns the final list of *ColumnDefinition* (includes ``extra``).
     """
     if not rows:
-        return _build_columns({}, rows)
+        return _build_columns({})
 
     # ── Promote common fields from extra before density computation ────
     for row in rows:
@@ -1309,7 +1208,7 @@ def _apply_sparsity_control(rows: list[dict[str, Any]]) -> list[ColumnDefinition
             )
 
     # Build column definitions
-    columns = _build_columns(kept_cols, rows)
+    columns = _build_columns(kept_cols)
 
     # Ensure extra column exists (baseline already provides it, but be safe)
     col_names = {c.name for c in columns}
@@ -1560,7 +1459,6 @@ class UniversalAIParser(ParserPipeline):
     ) -> ParserPipelineResult:
         table_name = make_megabase_table_name()
         all_rows: list[dict[str, Any]] = []
-        all_columns: dict[str, set[Any]] = {}
         warnings: list[str] = []
         diag = AiExtractionDiagnostics(
             model="",
@@ -1642,34 +1540,7 @@ class UniversalAIParser(ParserPipeline):
             diag.fallback_reason = "schema_unavailable"
             columns_plan = []
 
-        # ── 4. Build column definitions ─────────────────────────────
-        base_columns = _build_columns(all_columns, all_rows)
-        ai_column_defs: list[ColumnDefinition] = []
-        seen_names = {c.name for c in base_columns}
-        for col in columns_plan:
-            safe_name = sanitize_identifier(col.name)
-            if safe_name and safe_name not in seen_names:
-                valid_sql_types = {
-                    "TEXT",
-                    "INTEGER",
-                    "BIGINT",
-                    "FLOAT",
-                    "BOOLEAN",
-                    "DATETIME",
-                }
-                col_def = ColumnDefinition(
-                    name=safe_name,
-                    sql_type=col.type.upper()
-                    if col.type.upper() in valid_sql_types
-                    else "TEXT",
-                    description=col.description or "",
-                    nullable=col.nullable,
-                )
-                ai_column_defs.append(col_def)
-                seen_names.add(safe_name)
-        columns = base_columns + ai_column_defs
-
-        # ── 5. AI extraction from records ───────────────────────────
+        # ── 4. AI extraction from records ───────────────────────────
         batch_count = 0
         successful_batch_count = 0
         failed_batch_count = 0
@@ -1722,7 +1593,6 @@ class UniversalAIParser(ParserPipeline):
                             row_data.pop("record_index", None)
                             all_rows.append(row_data)
                             rows_from_ai += 1
-                            _collect_columns(row_data, all_columns)
                 else:
                     failed_batch_count += 1
                     # Fall back: use the normalized records directly
@@ -1749,7 +1619,6 @@ class UniversalAIParser(ParserPipeline):
                         _enrich_row_fields(row_data)
                         all_rows.append(row_data)
                         rows_from_fallback += 1
-                        _collect_columns(row_data, all_columns)
         else:
             # No AI schema — use normalized records directly
             failed_batch_count = 1
@@ -1775,12 +1644,11 @@ class UniversalAIParser(ParserPipeline):
                 _enrich_row_fields(row_data)
                 all_rows.append(row_data)
                 rows_from_fallback += 1
-                _collect_columns(row_data, all_columns)
 
-        # ── 6. Apply sparsity control ───────────────────────────────
+        # ── 5. Apply sparsity control ───────────────────────────────
         columns = _apply_sparsity_control(all_rows)
 
-        # ── 7. Group rows by extra similarity ───────────────────────
+        # ── 6. Group rows by extra similarity ───────────────────────
         all_rows = group_rows_by_extra(all_rows)
 
         llm_average_confidence = (
@@ -1915,7 +1783,7 @@ class RawIngestFallbackParser(ParserPipeline):
                 all_rows.append(row)
                 _collect_columns(row, all_columns)
 
-        columns = _build_columns(all_columns, all_rows)
+        columns = _build_columns(all_columns)
 
         if not all_rows:
             return ParserPipelineResult(
@@ -1979,7 +1847,7 @@ class RawIngestFallbackParser(ParserPipeline):
         lines: list[str],
         filename: str,
     ) -> list[dict[str, Any]]:
-        """Group consecutive lines by blank-line separators, like *chunk_content*."""
+        """Group consecutive lines by blank-line separators."""
         entries: list[dict[str, Any]] = []
         current_lines: list[str] = []
         line_offset = 0

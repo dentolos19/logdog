@@ -1,5 +1,4 @@
 import json
-import logging
 import secrets
 import uuid
 from datetime import UTC, datetime
@@ -18,8 +17,6 @@ from sqlalchemy import (
     Text,
     delete,
     select,
-    text,
-    update,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.engine import Engine
@@ -30,8 +27,6 @@ from environment import MEGABASE_URL
 from lib.megabase_models import metadata
 from lib.megabase_models import registry_table as _registry_table
 from parsers.normalization import sanitize_db_value
-
-logger = logging.getLogger(__name__)
 
 TYPE_MAP = {
     "uuid": UUID(as_uuid=True),
@@ -110,14 +105,6 @@ def _normalize_record_id(value: object) -> str | None:
         stripped = value.strip()
         return stripped if stripped else None
     return str(value)
-
-
-def _get_session():
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
 
 
 def _parse_column(col_def: dict) -> Column:
@@ -228,11 +215,6 @@ def drop_table(session: Session, table_name: str) -> bool:
     return True
 
 
-def list_tables(session: Session) -> list[str]:
-    result = session.execute(select(_registry_table.c.table_name))
-    return [row[0] for row in result.fetchall()]
-
-
 def describe_table(session: Session, table_name: str) -> dict:
     result = session.execute(
         select(_registry_table).where(_registry_table.c.table_name == table_name)
@@ -242,68 +224,6 @@ def describe_table(session: Session, table_name: str) -> dict:
         raise ValueError(f"Table '{table_name}' not found in registry")
 
     return json.loads(result.schema_json)
-
-
-def add_column(session: Session, table_name: str, column_def: dict) -> Table:
-    if table_name not in metadata.tables:
-        raise ValueError(f"Table '{table_name}' not registered in metadata")
-
-    new_column = _parse_column(column_def)
-
-    try:
-        session.execute(
-            text(
-                f"ALTER TABLE {table_name} ADD COLUMN {new_column.name} {new_column.type.compile(dialect=_engine.dialect)}"
-            )
-        )
-    except Exception:
-        logger.exception("megabase operation failed")
-
-    result = session.execute(
-        select(_registry_table).where(_registry_table.c.table_name == table_name)
-    ).first()
-    schema = json.loads(result.schema_json)  # type: ignore
-    schema["columns"].append(column_def)
-
-    session.execute(
-        update(_registry_table)
-        .where(_registry_table.c.table_name == table_name)
-        .values(schema_json=json.dumps(schema))
-    )
-    session.commit()
-
-    metadata.clear()
-    _load_registry(session)
-
-    return metadata.tables[table_name]
-
-
-def remove_column(session: Session, table_name: str, column_name: str) -> Table:
-    if table_name not in metadata.tables:
-        raise ValueError(f"Table '{table_name}' not registered in metadata")
-
-    try:
-        session.execute(text(f"ALTER TABLE {table_name} DROP COLUMN {column_name}"))
-    except Exception:
-        logger.exception("megabase operation failed")
-
-    result = session.execute(
-        select(_registry_table).where(_registry_table.c.table_name == table_name)
-    ).first()
-    schema = json.loads(result.schema_json)  # type: ignore
-    schema["columns"] = [c for c in schema["columns"] if c["name"] != column_name]
-
-    session.execute(
-        update(_registry_table)
-        .where(_registry_table.c.table_name == table_name)
-        .values(schema_json=json.dumps(schema))
-    )
-    session.commit()
-
-    metadata.clear()
-    _load_registry(session)
-
-    return metadata.tables[table_name]
 
 
 def _load_registry(session: Session):
@@ -344,50 +264,6 @@ def insert_record(session: Session, table_name: str, data: dict) -> str:
     session.commit()
 
     return str(data["id"])
-
-
-def get_record(session: Session, table_name: str, record_id: str) -> dict | None:
-    if table_name not in metadata.tables:
-        raise ValueError(f"Table '{table_name}' not found")
-
-    table = metadata.tables[table_name]
-    stmt = select(table).where(table.c.id == record_id)
-    result = session.execute(stmt).first()
-
-    if not result:
-        return None
-
-    return dict(result._mapping)
-
-
-def update_record(
-    session: Session, table_name: str, record_id: str, data: dict
-) -> dict | None:
-    if table_name not in metadata.tables:
-        raise ValueError(f"Table '{table_name}' not found")
-
-    table = metadata.tables[table_name]
-
-    stmt = update(table).where(table.c.id == record_id).values(**data).returning(table)
-    result = session.execute(stmt).first()
-    session.commit()
-
-    if not result:
-        return None
-
-    return dict(result._mapping)
-
-
-def delete_record(session: Session, table_name: str, record_id: str) -> bool:
-    if table_name not in metadata.tables:
-        raise ValueError(f"Table '{table_name}' not found")
-
-    table = metadata.tables[table_name]
-
-    result = session.execute(delete(table).where(table.c.id == record_id))
-    session.commit()
-
-    return result.rowcount > 0  # type: ignore
 
 
 def query_records(

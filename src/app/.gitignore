@@ -1,35 +1,28 @@
-# Editor configurations
-.vs/
-.idea/
-*.iml
-
-# Build files
-.tanstack/
-.wrangler/
-node_modules/
-dist/
-build/
-out/
-coverage/
-*.tsbuildinfo
 *.d.ts
+*.egg-info/
+*.iml
+*.tsbuildinfo
+.DS_Store
+.cloudflare/
+.env*
+.idea/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
-.venv/
-*.egg-info/
-__pycache__/
-
-# User files
-.env*
-!.env*.template
-
-# Project-specific rules
-/src/routeTree.gen.ts
-
-# Miscellaneous files
+.tanstack/
 .tmp/
-.DS_Store
+.venv/
+.vs/
+.wrangler/
+/src/routeTree.gen.ts
 Desktop.ini
 Thumbs.db
+__pycache__/
+build/
+coverage/
+dist/
+node_modules/
+out/
+
+!.env*.template
 !.gitkeep

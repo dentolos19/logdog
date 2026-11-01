@@ -231,21 +231,6 @@ def detect_magic(raw_bytes: bytes) -> tuple[str, str]:
     return (preview, "unknown")
 
 
-def safe_decode_text(raw_bytes: bytes, errors: str = "replace") -> str:
-    """Decode *raw_bytes* to text safely.
-
-    Tries UTF-8 first, then Latin-1, then a best-effort with *errors*.
-    Returns the decoded string.
-    """
-    try:
-        return raw_bytes.decode("utf-8")
-    except UnicodeDecodeError:
-        try:
-            return raw_bytes.decode("latin-1")
-        except UnicodeDecodeError:
-            return raw_bytes.decode("utf-8", errors=errors)
-
-
 def extract_printable_strings(
     raw_bytes: bytes,
     min_length: int = MIN_STRING_LENGTH,

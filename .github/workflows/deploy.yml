@@ -1,4 +1,5 @@
 name: Cloudflare Deployment
+run-name: Cloudflare Deployment
 on:
   push:
     branches:
@@ -7,17 +8,17 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref_name }}
   cancel-in-progress: true
+env:
+  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 jobs:
   deploy:
     name: Deploy Worker
     environment: Production
     runs-on: ubuntu-latest
-    env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - name: Checkout Source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -28,33 +29,26 @@ jobs:
         uses: oven-sh/setup-bun@v2
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@v10.4.0
 
       - name: Setup Just
         uses: extractions/setup-just@v4
 
+      - name: Download Secrets
+        uses: SpicyPizza/create-envfile@v2.0
+        with:
+          directory: src/app
+          envkey_AWS_ACCESS_KEY_ID: ${{ toJSON(secrets.AWS_ACCESS_KEY_ID) }}
+          envkey_AWS_ENDPOINT_URL_S3: ${{ toJSON(vars.AWS_ENDPOINT_URL_S3) }}
+          envkey_AWS_REGION: ${{ toJSON(vars.AWS_REGION) }}
+          envkey_AWS_SECRET_ACCESS_KEY: ${{ toJSON(secrets.AWS_SECRET_ACCESS_KEY) }}
+          envkey_DATABASE_URL: ${{ toJSON(secrets.DATABASE_URL) }}
+          envkey_MEGABASE_URL: ${{ toJSON(secrets.MEGABASE_URL) }}
+          envkey_OPENROUTER_API_KEY: ${{ toJSON(secrets.OPENROUTER_API_KEY) }}
+          envkey_OPENROUTER_MODEL: ${{ toJSON(vars.OPENROUTER_MODEL) }}
+          envkey_OPENROUTER_REFERER: ${{ toJSON(vars.OPENROUTER_REFERER) }}
+          envkey_OPENROUTER_TITLE: ${{ toJSON(vars.OPENROUTER_TITLE) }}
+          envkey_SECRET_KEY: ${{ toJSON(secrets.SECRET_KEY) }}
+
       - name: Deploy Worker
         run: just deploy
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_ENDPOINT_URL_S3: ${{ vars.AWS_ENDPOINT_URL_S3 }}
-          AWS_REGION: ${{ vars.AWS_REGION }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          MEGABASE_URL: ${{ secrets.MEGABASE_URL }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          OPENROUTER_MODEL: ${{ vars.OPENROUTER_MODEL }}
-          OPENROUTER_REFERER: ${{ vars.OPENROUTER_REFERER }}
-          OPENROUTER_TITLE: ${{ vars.OPENROUTER_TITLE }}
-          SECRET_KEY: ${{ secrets.SECRET_KEY }}
-
-      - name: Migrate Databases
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          MEGABASE_URL: ${{ secrets.MEGABASE_URL }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          OPENROUTER_MODEL: ${{ vars.OPENROUTER_MODEL }}
-          OPENROUTER_REFERER: ${{ vars.OPENROUTER_REFERER }}
-          OPENROUTER_TITLE: ${{ vars.OPENROUTER_TITLE }}
-          SECRET_KEY: ${{ secrets.SECRET_KEY }}
-        run: just migrate
