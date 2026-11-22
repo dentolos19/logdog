@@ -1,0 +1,59 @@
+# Product Specifications
+
+## Purpose
+
+Logdog turns raw log files into structured, queryable tables without format-specific configuration. Users upload logs in any format, and Logdog detects their structure, normalizes them into tables, and helps users analyze them with an AI assistant and generated reports.
+
+## Users
+
+- Engineers and operators who need to debug or investigate incidents from heterogeneous log files.
+- Analysts who work with equipment, sensor, and process logs, such as the semiconductor manufacturing examples in [`samples`](samples).
+
+## Core Features
+
+### Accounts
+
+- Users register and sign in with an email address and password. Sessions use access and refresh tokens, and refresh tokens are revoked on sign-out.
+- Every log group belongs to one user, and all data access is scoped to the owner.
+
+### Log Groups and Uploads
+
+- Users organize uploads into log groups that they can create, rename, and delete.
+- Users upload one or more files to a log group. Each upload is queued as a background process whose progress appears in the Processes tab.
+- Original files are kept in object storage and can be downloaded or deleted.
+
+### Parsing
+
+- A preprocessor expands archives and workbooks and classifies each file before selecting a parser pipeline.
+- Pipelines cover structured, semi-structured, and unstructured text through an AI-assisted universal parser, a raw ingest fallback, and a binary parser that extracts metadata and printable text.
+- Parsed records are stored as tables in a separate parsed-table database, and the parser's confidence is recorded with each process.
+
+### Upload Limits
+
+Uploads are checked as a batch before any file is saved. Archives and workbook contents share limits for member size, member count, total expanded bytes, and nesting depth. If a limit is exceeded or an archive member is malformed, processing fails instead of silently omitting or truncating data. The `LOGDOG_MAX_ARCHIVE_MEMBER_SIZE`, `LOGDOG_MAX_ARCHIVE_MEMBERS`, `LOGDOG_MAX_ARCHIVE_TOTAL_SIZE`, and `LOGDOG_MAX_ARCHIVE_DEPTH` environment variables control these limits. `LOGDOG_MAX_XLSX_ROWS_PER_SHEET` and `LOGDOG_MAX_XLSX_CELLS_PER_SHEET` also limit workbook rows and cells.
+
+### Data Exploration
+
+- The Data tab lists the parsed tables of a log group, with per-table data views and AI-generated table summaries.
+- Tables can be downloaded as CSV or XLSX, including filtered subsets.
+
+### Chat Assistant
+
+- Each log group has a persistent chat in which an AI assistant lists available tables, runs SQL queries, and renders charts, tables, and statistics as widgets.
+
+Chat SQL queries are read-only and may reference only tables belonging to the current log group, including inside subqueries and common table expressions. A restricted set of built-in aggregate, date, text, numeric, and window functions is supported. Custom functions, custom operators, and database metadata queries are rejected. Results are limited to 500 rows, and PostgreSQL queries have a five-second timeout.
+
+### Reports
+
+- The Report tab generates an AI insight report with a summary, severity, top errors, a root cause hypothesis, a log sequence narrative, anomalies, and recommendations.
+- Users can export reports as Word documents and generate workbook reports.
+
+### Dashboard
+
+- The dashboard shows totals for log groups, files, and rows, process status counts, average parser confidence, and the distribution of detected formats.
+- A parser tester previews client-side format and level estimates for selected files without uploading them.
+
+## Out of Scope
+
+- Streaming ingestion or connecting live log sources. Logs enter Logdog only through file uploads.
+- A backend parser test endpoint. The dashboard parser tester runs only in the browser.
