@@ -115,7 +115,7 @@ function DashboardPage() {
           <Card>
             <CardHeader className={"pb-2"}>
               <CardTitle className={"flex items-center gap-2 text-sm font-medium"}>
-                <BarChart3Icon className={"text-muted-foreground size-4"} />
+                <BarChart3Icon className={"size-4 text-muted-foreground"} />
                 Process Status
               </CardTitle>
             </CardHeader>
@@ -123,7 +123,7 @@ function DashboardPage() {
               {loading ? (
                 <Skeleton className={"h-[200px] w-full"} />
               ) : processStatusData.length === 0 || processStatusData.every((d) => d.value === 0) ? (
-                <p className={"text-muted-foreground py-8 text-center text-sm"}>No process data yet.</p>
+                <p className={"py-8 text-center text-sm text-muted-foreground"}>No process data yet.</p>
               ) : (
                 <ChartContainer className={"h-[200px] w-full"} config={processStatusChartConfig}>
                   <BarChart data={processStatusData}>
@@ -143,7 +143,7 @@ function DashboardPage() {
           <Card>
             <CardHeader className={"pb-2"}>
               <CardTitle className={"flex items-center gap-2 text-sm font-medium"}>
-                <PieChartIcon className={"text-muted-foreground size-4"} />
+                <PieChartIcon className={"size-4 text-muted-foreground"} />
                 File Format Distribution
               </CardTitle>
             </CardHeader>
@@ -151,7 +151,7 @@ function DashboardPage() {
               {loading ? (
                 <Skeleton className={"h-[200px] w-full"} />
               ) : fileFormatData.length === 0 ? (
-                <p className={"text-muted-foreground py-8 text-center text-sm"}>No file format data yet.</p>
+                <p className={"py-8 text-center text-sm text-muted-foreground"}>No file format data yet.</p>
               ) : (
                 <ChartContainer className={"h-[200px] w-full"} config={fileFormatChartConfig}>
                   <PieChart>

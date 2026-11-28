@@ -24,12 +24,12 @@ export function WidgetReportDownload({ title, download_url, message }: WidgetRep
   return (
     <Card>
       <CardHeader className={"flex-row items-center gap-3"}>
-        <div className={"bg-primary/10 flex size-10 items-center justify-center rounded-md"}>
-          <FileTextIcon className={"text-primary size-5"} />
+        <div className={"flex size-10 items-center justify-center rounded-md bg-primary/10"}>
+          <FileTextIcon className={"size-5 text-primary"} />
         </div>
         <div className={"flex flex-col"}>
           <CardTitle className={"text-sm"}>{title}</CardTitle>
-          <p className={"text-muted-foreground text-xs"}>{message}</p>
+          <p className={"text-xs text-muted-foreground"}>{message}</p>
         </div>
       </CardHeader>
       {download_url && (

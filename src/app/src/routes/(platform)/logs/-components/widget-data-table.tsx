@@ -3,7 +3,7 @@ import { ArrowDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, Download
 import { useCallback, useMemo, useState } from "react";
 
 import { Button } from "#/components/ui/button";
-import { dataTableFeatures, type DataTableFeatures } from "#/components/ui/data-table";
+import { type DataTableFeatures, dataTableFeatures } from "#/components/ui/data-table";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
 
 type WidgetDataTableProps = {
@@ -75,7 +75,7 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
   }, [columns, rows, title]);
 
   if (columns.length === 0) {
-    return <p className={"text-muted-foreground text-sm"}>No results.</p>;
+    return <p className={"text-sm text-muted-foreground"}>No results.</p>;
   }
 
   return (
@@ -112,7 +112,7 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
           <TableBody>
             {table.getRowModel().rows.length === 0 ? (
               <TableRow>
-                <TableCell className={"text-muted-foreground text-center"} colSpan={columns.length}>
+                <TableCell className={"text-center text-muted-foreground"} colSpan={columns.length}>
                   No data.
                 </TableCell>
               </TableRow>
@@ -130,7 +130,7 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
       </div>
 
       <div className={"flex items-center justify-between"}>
-        <span className={"text-muted-foreground text-xs"}>
+        <span className={"text-xs text-muted-foreground"}>
           {rows.length} row{rows.length === 1 ? "" : "s"}
         </span>
         <div className={"flex items-center gap-1"}>
@@ -142,7 +142,7 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
           >
             <ChevronLeftIcon />
           </Button>
-          <span className={"text-muted-foreground px-2 text-xs"}>
+          <span className={"px-2 text-xs text-muted-foreground"}>
             {table.store.state.pagination.pageIndex + 1} / {table.getPageCount()}
           </span>
           <Button

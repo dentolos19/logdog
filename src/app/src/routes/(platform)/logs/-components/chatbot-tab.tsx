@@ -158,7 +158,7 @@ function ThinkingIndicator() {
       </MessageAvatar>
       <MessageContent>
         <Bubble variant="outline">
-          <BubbleContent className="text-muted-foreground flex items-center gap-2">
+          <BubbleContent className="flex items-center gap-2 text-muted-foreground">
             <Spinner /> Thinking&hellip;
           </BubbleContent>
         </Bubble>
@@ -443,12 +443,12 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
         </MessageScroller>
       </MessageScrollerProvider>
 
-      <div className="bg-background shrink-0 px-4 pb-5">
+      <div className="shrink-0 bg-background px-4 pb-5">
         <div className="mx-auto flex max-w-4xl flex-col gap-3">
           {hasMessages && !isLoading && (isGeneratingSuggestions || aiSuggestions.length > 0) && (
             <div className="flex flex-wrap items-center gap-2">
               {isGeneratingSuggestions && aiSuggestions.length === 0 ? (
-                <span className="text-muted-foreground flex items-center gap-2 text-xs">
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Spinner /> Generating suggestions&hellip;
                 </span>
               ) : (

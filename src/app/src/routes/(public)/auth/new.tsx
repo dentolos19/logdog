@@ -136,7 +136,7 @@ function RegisterPage() {
           </form>
         </CardContent>
 
-        <CardFooter className={"text-muted-foreground justify-center text-sm"}>
+        <CardFooter className={"justify-center text-sm text-muted-foreground"}>
           Already have an account?&nbsp;
           <Link className={"text-foreground underline-offset-4 hover:underline"} to={"/auth"}>
             Sign in

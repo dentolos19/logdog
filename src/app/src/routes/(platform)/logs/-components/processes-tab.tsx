@@ -105,7 +105,7 @@ export function ProcessesTab({
         {isRefreshing && (
           <div
             className={
-              "text-muted-foreground flex items-center gap-2 rounded-md border border-dashed px-3 py-2 text-xs"
+              "flex items-center gap-2 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
             }
           >
             <Spinner className={"size-3.5"} />
@@ -178,7 +178,7 @@ function ProcessRow({
         <ProcessStatusIcon status={process.status} />
         <div className={"flex flex-1 flex-col gap-0.5"}>
           <span className={"text-sm font-medium"}>{processName}</span>
-          <span className={"text-muted-foreground text-xs"}>
+          <span className={"text-xs text-muted-foreground"}>
             {getStatusLabel()} · {formattedDate}
           </span>
         </div>
@@ -224,7 +224,7 @@ function ProcessRow({
       </div>
 
       {process.status === "completed" && (
-        <div className={"text-muted-foreground flex items-center gap-2 text-xs"}>
+        <div className={"flex items-center gap-2 text-xs text-muted-foreground"}>
           <span>{insights.tableCount} table(s) generated</span>
           <span>·</span>
           <span>{insights.totalRowCount.toLocaleString()} row(s) persisted</span>
@@ -239,10 +239,10 @@ function ProcessRow({
         </div>
       )}
 
-      {warningCount > 0 && <div className={"text-muted-foreground text-xs"}>{warningCount} warning(s)</div>}
+      {warningCount > 0 && <div className={"text-xs text-muted-foreground"}>{warningCount} warning(s)</div>}
 
       {process.status === "failed" && process.error !== null && (
-        <p className={"bg-destructive/10 text-destructive rounded px-2 py-1 font-mono text-xs"}>{process.error}</p>
+        <p className={"rounded bg-destructive/10 px-2 py-1 font-mono text-xs text-destructive"}>{process.error}</p>
       )}
     </div>
   );
@@ -253,7 +253,7 @@ function ProcessStatusIcon({ status }: { status: string }) {
     return <CheckCircle2Icon className={"size-4 shrink-0 text-green-500"} />;
   }
   if (status === "failed") {
-    return <AlertCircleIcon className={"text-destructive size-4 shrink-0"} />;
+    return <AlertCircleIcon className={"size-4 shrink-0 text-destructive"} />;
   }
   return <Spinner className={"size-4 shrink-0"} />;
 }
@@ -285,7 +285,7 @@ function ProcessDetailsDialog({ process, onClose }: { process: LogProcess; onClo
           <div className={"flex flex-col gap-4 py-1 pr-4"}>
             <div className={"rounded-md border"}>
               <div className={"flex flex-col gap-2 p-3"}>
-                <span className={"text-muted-foreground text-xs font-medium"}>Process Overview</span>
+                <span className={"text-xs font-medium text-muted-foreground"}>Process Overview</span>
                 <div className={"grid gap-2 text-xs sm:grid-cols-2"}>
                   <DetailPair label={"Process ID"} value={process.id} valueClassName={"font-mono"} />
                   <DetailPair label={"Status"} value={process.status} />
@@ -303,7 +303,7 @@ function ProcessDetailsDialog({ process, onClose }: { process: LogProcess; onClo
             {insights.classification !== null && (
               <div className={"rounded-md border"}>
                 <div className={"flex flex-col gap-3 p-3"}>
-                  <span className={"text-muted-foreground text-xs font-medium"}>Classification</span>
+                  <span className={"text-xs font-medium text-muted-foreground"}>Classification</span>
                   <div className={"flex flex-wrap items-center gap-1.5"}>
                     {insights.dominantFormat !== null && <Badge variant={"secondary"}>{insights.dominantFormat}</Badge>}
                     {insights.structuralClass !== null && <Badge variant={"outline"}>{insights.structuralClass}</Badge>}
@@ -312,7 +312,7 @@ function ProcessDetailsDialog({ process, onClose }: { process: LogProcess; onClo
                   {insights.classificationConfidence !== null && (
                     <div className={"flex flex-col gap-1.5"}>
                       <div className={"flex items-center justify-between"}>
-                        <span className={"text-muted-foreground text-xs font-medium"}>Classification confidence</span>
+                        <span className={"text-xs font-medium text-muted-foreground"}>Classification confidence</span>
                         <span className={"text-xs font-medium"}>
                           {Math.round(insights.classificationConfidence * 100)}%
                         </span>
@@ -336,9 +336,9 @@ function ProcessDetailsDialog({ process, onClose }: { process: LogProcess; onClo
                             <Badge className={"text-xs"} variant={"secondary"}>
                               {formatName}
                             </Badge>
-                            <span className={"text-muted-foreground shrink-0 text-xs"}>{lineCount} lines</span>
+                            <span className={"shrink-0 text-xs text-muted-foreground"}>{lineCount} lines</span>
                             {formatConfidence !== null && (
-                              <span className={"text-muted-foreground shrink-0 text-xs"}>
+                              <span className={"shrink-0 text-xs text-muted-foreground"}>
                                 {Math.round(formatConfidence * 100)}%
                               </span>
                             )}
@@ -354,7 +354,7 @@ function ProcessDetailsDialog({ process, onClose }: { process: LogProcess; onClo
             {insights.result !== null && (
               <div className={"rounded-md border"}>
                 <div className={"flex flex-col gap-3 p-3"}>
-                  <span className={"text-muted-foreground text-xs font-medium"}>Output Summary</span>
+                  <span className={"text-xs font-medium text-muted-foreground"}>Output Summary</span>
 
                   <div className={"flex flex-wrap items-center gap-1.5"}>
                     <Badge variant={"secondary"}>{insights.tableCount} table(s)</Badge>
@@ -364,7 +364,7 @@ function ProcessDetailsDialog({ process, onClose }: { process: LogProcess; onClo
                   {insights.resultConfidence !== null && (
                     <div className={"flex flex-col gap-1.5"}>
                       <div className={"flex items-center justify-between"}>
-                        <span className={"text-muted-foreground text-xs font-medium"}>Parser confidence</span>
+                        <span className={"text-xs font-medium text-muted-foreground"}>Parser confidence</span>
                         <span className={"text-xs font-medium"}>{Math.round(insights.resultConfidence * 100)}%</span>
                       </div>
                       <Progress className={"h-1.5"} value={Math.round(insights.resultConfidence * 100)} />
@@ -386,7 +386,7 @@ function ProcessDetailsDialog({ process, onClose }: { process: LogProcess; onClo
                       ))}
                     </div>
                   ) : (
-                    <p className={"text-muted-foreground text-xs"}>No tables were produced in this run.</p>
+                    <p className={"text-xs text-muted-foreground"}>No tables were produced in this run.</p>
                   )}
 
                   {insights.tableSummaries.length > 0 && (

@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import type { ColumnDef, PaginationState, SortingState, ColumnVisibilityState } from "@tanstack/react-table";
+import type { ColumnDef, ColumnVisibilityState, PaginationState, SortingState } from "@tanstack/react-table";
 import { format } from "date-fns";
 import {
   AlertTriangleIcon,
@@ -21,8 +21,12 @@ import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
 import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible";
-import { type DataTableFeatures } from "#/components/ui/data-table";
-import { DataTable, DataTableColumnHeader, DataTableViewOptions } from "#/components/ui/data-table";
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type DataTableFeatures,
+  DataTableViewOptions,
+} from "#/components/ui/data-table";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog";
 import {
   DropdownMenu,
@@ -42,11 +46,11 @@ import {
   generateTableSummary,
   getLogGroup,
   getTableSummary,
+  listLogFiles,
+  listLogProcesses,
   type LogFile,
   type LogGroup,
   type LogProcess,
-  listLogFiles,
-  listLogProcesses,
   type TableSummaryResponse,
 } from "#/lib/logs";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
@@ -308,10 +312,10 @@ function LogTablePage() {
           <div style={mainWidth !== null ? { maxWidth: `${mainWidth}px` } : undefined}>
             <section className={"flex flex-col gap-3 rounded-md border p-4"}>
               <div className={"flex items-start gap-3"}>
-                <FileTextIcon className={"text-muted-foreground mt-0.5 size-4 shrink-0"} />
+                <FileTextIcon className={"mt-0.5 size-4 shrink-0 text-muted-foreground"} />
                 <div className={"flex flex-1 flex-col gap-1"}>
                   <h2 className={"font-mono text-sm font-medium"}>{getTableDisplayName(table)}</h2>
-                  <p className={"text-muted-foreground text-xs"}>Table: {table.name}</p>
+                  <p className={"text-xs text-muted-foreground"}>Table: {table.name}</p>
                 </div>
                 <div className={"ml-auto flex flex-wrap items-center justify-end gap-1.5"}>
                   <Badge variant={"secondary"}>
@@ -323,7 +327,7 @@ function LogTablePage() {
                 </div>
               </div>
 
-              <div className={"text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"}>
+              <div className={"flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"}>
                 <span>
                   Uploaded:{" "}
                   <span className={"text-foreground"}>
@@ -420,7 +424,7 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
     return (
       <div className={"mt-2 flex flex-col gap-2 rounded-md border p-4"}>
         <div className={"flex items-center gap-2"}>
-          <SparklesIcon className={"text-muted-foreground size-4"} />
+          <SparklesIcon className={"size-4 text-muted-foreground"} />
           <span className={"text-sm font-medium"}>AI Summary</span>
           <Spinner className={"ml-auto size-4"} />
         </div>
@@ -438,10 +442,10 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
     return (
       <div className={"mt-2 flex flex-col gap-2 rounded-md border p-4"}>
         <div className={"flex items-center gap-2"}>
-          <SparklesIcon className={"text-muted-foreground size-4"} />
+          <SparklesIcon className={"size-4 text-muted-foreground"} />
           <span className={"text-sm font-medium"}>AI Summary</span>
         </div>
-        <p className={"text-destructive text-xs"}>{error}</p>
+        <p className={"text-xs text-destructive"}>{error}</p>
         <Button disabled={isGenerating} onClick={handleRegenerate} size={"sm"} variant={"outline"}>
           {isGenerating ? <Spinner className={"size-3"} /> : <RefreshCwIcon />}
           Retry
@@ -461,11 +465,11 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
         <CollapsibleTrigger asChild>
           <button
             className={
-              "focus-visible:ring-ring flex flex-1 cursor-pointer items-center gap-2 text-left focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+              "flex flex-1 cursor-pointer items-center gap-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
             }
             type={"button"}
           >
-            <SparklesIcon className={"text-muted-foreground size-4"} />
+            <SparklesIcon className={"size-4 text-muted-foreground"} />
             <span className={"text-sm font-medium"}>AI Summary</span>
             <Badge className={severityColor.className} variant={severityColor.variant}>
               {summary.severity.toUpperCase()}
@@ -489,14 +493,14 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
       <CollapsibleContent>
         <div className={"flex flex-col gap-4 px-4 pt-1 pb-4"}>
           {/* Summary overview */}
-          <div className={"bg-muted/40 rounded-md px-3 py-2"}>
+          <div className={"rounded-md bg-muted/40 px-3 py-2"}>
             <p className={"text-sm leading-relaxed"}>{summary.summary}</p>
           </div>
 
           {/* Key observations */}
           {summary.key_observations.length > 0 && (
             <div className={"flex flex-col gap-1.5"}>
-              <h4 className={"text-muted-foreground flex items-center gap-1 text-xs font-medium"}>
+              <h4 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
                 <SparklesIcon className={"size-3"} />
                 Key Observations
               </h4>
@@ -511,11 +515,11 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
           {/* Errors / Anomalies */}
           {summary.errors_or_anomalies.length > 0 && (
             <div className={"flex flex-col gap-1.5"}>
-              <h4 className={"text-muted-foreground flex items-center gap-1 text-xs font-medium"}>
+              <h4 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
                 <AlertTriangleIcon className={"size-3"} />
                 Errors &amp; Anomalies
               </h4>
-              <ul className={"text-destructive flex list-disc flex-col gap-1 pl-5 text-sm"}>
+              <ul className={"flex list-disc flex-col gap-1 pl-5 text-sm text-destructive"}>
                 {summary.errors_or_anomalies.map((item, index) => (
                   <li key={index}>{item}</li>
                 ))}
@@ -526,7 +530,7 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
           {/* Next actions */}
           {summary.next_actions.length > 0 && (
             <div className={"flex flex-col gap-1.5"}>
-              <h4 className={"text-muted-foreground flex items-center gap-1 text-xs font-medium"}>
+              <h4 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
                 <LightbulbIcon className={"size-3"} />
                 Next Actions
               </h4>
@@ -696,7 +700,7 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
         return (
           <button
             className={
-              "focus-visible:ring-ring block max-w-[36ch] cursor-pointer truncate text-left font-mono text-xs hover:underline focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+              "block max-w-[36ch] cursor-pointer truncate text-left font-mono text-xs hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
             }
             onClick={() =>
               setCellPreview({
@@ -829,7 +833,7 @@ function CellValuePreviewDialog({ onClose, title, value }: { onClose: () => void
           <DialogDescription>{title}</DialogDescription>
         </DialogHeader>
 
-        <div className={"bg-muted/20 min-h-0 flex-1 overflow-auto rounded-md border p-3"}>
+        <div className={"min-h-0 flex-1 overflow-auto rounded-md border bg-muted/20 p-3"}>
           {previewValue !== null ? (
             <JsonTreeNode depth={0} label={null} value={previewValue} />
           ) : (
@@ -853,7 +857,7 @@ function JsonTreeNode({ label, value, depth }: { label: string | null; value: un
         </div>
 
         {value.length === 0 ? (
-          <div className={"text-muted-foreground font-mono text-xs"} style={{ paddingLeft: `${(depth + 1) * 0.9}rem` }}>
+          <div className={"font-mono text-xs text-muted-foreground"} style={{ paddingLeft: `${(depth + 1) * 0.9}rem` }}>
             Empty array.
           </div>
         ) : (
@@ -876,7 +880,7 @@ function JsonTreeNode({ label, value, depth }: { label: string | null; value: un
         </div>
 
         {entries.length === 0 ? (
-          <div className={"text-muted-foreground font-mono text-xs"} style={{ paddingLeft: `${(depth + 1) * 0.9}rem` }}>
+          <div className={"font-mono text-xs text-muted-foreground"} style={{ paddingLeft: `${(depth + 1) * 0.9}rem` }}>
             Empty object.
           </div>
         ) : (
@@ -944,7 +948,7 @@ function ColumnDetailRow({ column }: { column: TableColumn }) {
           {column.primary_key && <Badge className={"text-xs"}>PK</Badge>}
         </div>
       </div>
-      {column.description !== "" && <p className={"text-muted-foreground text-xs"}>{column.description}</p>}
+      {column.description !== "" && <p className={"text-xs text-muted-foreground"}>{column.description}</p>}
     </div>
   );
 }

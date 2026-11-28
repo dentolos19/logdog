@@ -6,9 +6,9 @@ environment := ""
 dotenv_file := if environment == "" { ".env" } else { ".env." + environment }
 dotenv_path := "src/app/" + dotenv_file
 
-setup mode="": install compose
-    just --no-deps environment={{ quote(environment) }} migrate
-    if [ "{{ mode }}" != "prerun" ]; then just decompose; fi
+setup: install
+    just environment={{ quote(environment) }} migrate
+    just environment={{ quote(environment) }} decompose
 
 install:
     cd src/app && bun install --frozen-lockfile
@@ -18,7 +18,7 @@ start: compose
     cd src/server && uv run --env-file {{ quote(dotenv_file) }} sh -c 'cd ../app && bun run dev' & \
     cd src/server && uv run --env-file {{ quote(dotenv_file) }} src/main.py & \
     wait
-    just decompose
+    just environment={{ quote(environment) }} decompose
 
 compose:
     if [ "${CI:-false}" != "true" ]; then docker compose up --detach --wait; fi

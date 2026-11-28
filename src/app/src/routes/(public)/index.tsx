@@ -360,7 +360,7 @@ function LandingPage() {
           >
             <TabsTrigger
               className={cn(
-                "rounded-md px-5 py-2 font-medium text-sm text-zinc-400 transition-all",
+                "rounded-md px-5 py-2 text-sm font-medium text-zinc-400 transition-all",
                 "data-[state=active]:bg-[#F9F618] data-[state=active]:font-semibold data-[state=active]:text-[#141414] data-[state=active]:shadow-none",
                 "hover:text-zinc-200",
               )}
@@ -371,7 +371,7 @@ function LandingPage() {
             </TabsTrigger>
             <TabsTrigger
               className={cn(
-                "rounded-md px-5 py-2 font-medium text-sm text-zinc-400 transition-all",
+                "rounded-md px-5 py-2 text-sm font-medium text-zinc-400 transition-all",
                 "data-[state=active]:bg-[#F9F618] data-[state=active]:font-semibold data-[state=active]:text-[#141414] data-[state=active]:shadow-none",
                 "hover:text-zinc-200",
               )}
@@ -382,7 +382,7 @@ function LandingPage() {
             </TabsTrigger>
             <TabsTrigger
               className={cn(
-                "rounded-md px-5 py-2 font-medium text-sm text-zinc-400 transition-all",
+                "rounded-md px-5 py-2 text-sm font-medium text-zinc-400 transition-all",
                 "data-[state=active]:bg-[#F9F618] data-[state=active]:font-semibold data-[state=active]:text-[#141414] data-[state=active]:shadow-none",
                 "hover:text-zinc-200",
               )}

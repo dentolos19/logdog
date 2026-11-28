@@ -2,24 +2,24 @@ import {
   type Column,
   type ColumnDef,
   type ColumnFiltersState,
-  flexRender,
-  type PaginationState,
-  type Row,
-  type RowData,
-  type RowSelectionState,
-  type SortingState,
-  type Table as TanstackTable,
-  stockFeatures,
-  tableFeatures,
+  type ColumnVisibilityState,
   createFacetedRowModel,
   createFacetedUniqueValues,
   createFilteredRowModel,
   createPaginatedRowModel,
   createSortedRowModel,
   filterFns,
+  flexRender,
+  type PaginationState,
+  type Row,
+  type RowData,
+  type RowSelectionState,
   sortFns,
+  type SortingState,
+  stockFeatures,
+  type Table as TanstackTable,
+  tableFeatures,
   useTable,
-  type ColumnVisibilityState,
 } from "@tanstack/react-table";
 import {
   ArrowDownIcon,
@@ -32,6 +32,7 @@ import {
   Settings2Icon,
 } from "lucide-react";
 import type * as React from "react";
+
 import { Button } from "#/components/ui/button";
 import {
   DropdownMenu,
@@ -56,8 +57,11 @@ export const dataTableFeatures = tableFeatures({
 export type DataTableFeatures = typeof dataTableFeatures;
 
 declare module "@tanstack/react-table" {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  interface ColumnMeta<in out TFeatures extends import("@tanstack/react-table").TableFeatures, in out TData extends RowData, TValue extends import("@tanstack/react-table").CellData = import("@tanstack/react-table").CellData> {
+  interface ColumnMeta<
+    in out TFeatures extends import("@tanstack/react-table").TableFeatures,
+    in out TData extends RowData,
+    TValue extends import("@tanstack/react-table").CellData = import("@tanstack/react-table").CellData,
+  > {
     label?: string;
   }
 }
@@ -77,7 +81,9 @@ interface DataTableProps<TData extends RowData> {
   onPaginationChange?: (updater: PaginationState | ((prev: PaginationState) => PaginationState)) => void;
   onSortingChange?: (updater: SortingState | ((prev: SortingState) => SortingState)) => void;
   onColumnFiltersChange?: (updater: ColumnFiltersState | ((prev: ColumnFiltersState) => ColumnFiltersState)) => void;
-  onColumnVisibilityChange?: (updater: ColumnVisibilityState | ((prev: ColumnVisibilityState) => ColumnVisibilityState)) => void;
+  onColumnVisibilityChange?: (
+    updater: ColumnVisibilityState | ((prev: ColumnVisibilityState) => ColumnVisibilityState),
+  ) => void;
   onRowSelectionChange?: (updater: RowSelectionState | ((prev: RowSelectionState) => RowSelectionState)) => void;
   manualPagination?: boolean;
   manualSorting?: boolean;
@@ -130,7 +136,6 @@ function DataTable<TData extends RowData>({
     enableColumnFilters,
     enableHiding,
     getRowId,
-
   });
 
   return (
@@ -227,13 +232,19 @@ function DataTableColumnHeader<TData extends RowData>({
   );
 }
 
-function DataTablePagination<TData extends RowData>({ table, children }: { table: TanstackTable<DataTableFeatures, TData>; children?: React.ReactNode }) {
+function DataTablePagination<TData extends RowData>({
+  table,
+  children,
+}: {
+  table: TanstackTable<DataTableFeatures, TData>;
+  children?: React.ReactNode;
+}) {
   return (
     <div className="flex items-center justify-between px-2">
       {children}
       <div className="flex items-center space-x-6 lg:space-x-8">
         <div className="flex items-center space-x-2">
-          <p className="font-medium text-sm">Rows per page</p>
+          <p className="text-sm font-medium">Rows per page</p>
           <Select
             onValueChange={(value) => {
               table.setPageSize(Number(value));
@@ -252,7 +263,7 @@ function DataTablePagination<TData extends RowData>({ table, children }: { table
             </SelectContent>
           </Select>
         </div>
-        <div className="flex w-[100px] items-center justify-center font-medium text-sm">
+        <div className="flex w-[100px] items-center justify-center text-sm font-medium">
           Page {table.store.state.pagination.pageIndex + 1} of {table.getPageCount()}
         </div>
         <div className="flex items-center space-x-2">

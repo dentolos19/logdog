@@ -100,12 +100,12 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
         role={"button"}
         tabIndex={0}
       >
-        <div className={"bg-muted flex size-10 shrink-0 items-center justify-center rounded-lg"}>
-          <UploadIcon className={"text-muted-foreground size-4"} />
+        <div className={"flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted"}>
+          <UploadIcon className={"size-4 text-muted-foreground"} />
         </div>
         <div className={"flex flex-col gap-0.5"}>
           <p className={"text-sm font-medium"}>Drop files here or click to browse</p>
-          <p className={"text-muted-foreground text-xs"}>
+          <p className={"text-xs text-muted-foreground"}>
             Supports plaintext, JSON Lines, CSV, syslog, and mixed files.
           </p>
         </div>
@@ -128,13 +128,13 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
         <ul className={"flex flex-col gap-1.5"}>
           {selectedFiles.map((file) => (
             <li className={"flex items-center gap-2 rounded-md border px-3 py-2"} key={file.name}>
-              <FileTextIcon className={"text-muted-foreground size-4 shrink-0"} />
+              <FileTextIcon className={"size-4 shrink-0 text-muted-foreground"} />
               <span className={"flex-1 truncate font-mono text-sm"}>{file.name}</span>
-              <span className={"text-muted-foreground shrink-0 text-xs"}>{(file.size / 1024).toFixed(1)} KB</span>
+              <span className={"shrink-0 text-xs text-muted-foreground"}>{(file.size / 1024).toFixed(1)} KB</span>
               <button
                 aria-label={`Remove ${file.name}`}
                 className={
-                  "focus:ring-ring ml-1 shrink-0 rounded-sm opacity-60 hover:opacity-100 focus:ring-2 focus:outline-none"
+                  "ml-1 shrink-0 rounded-sm opacity-60 hover:opacity-100 focus:ring-2 focus:ring-ring focus:outline-none"
                 }
                 onClick={(event) => {
                   event.stopPropagation();
@@ -151,7 +151,7 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
 
       {selectedFiles.length > 0 && (
         <div className={"flex items-center justify-between gap-3"}>
-          <p className={"text-muted-foreground text-xs"}>
+          <p className={"text-xs text-muted-foreground"}>
             {selectedFiles.length} {selectedFiles.length === 1 ? "file" : "files"} selected
           </p>
           <Button disabled={isUploading} onClick={() => void onUpload()} size={"sm"}>

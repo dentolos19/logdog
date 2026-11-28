@@ -23,12 +23,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/com
 import { Skeleton } from "#/components/ui/skeleton";
 import { Spinner } from "#/components/ui/spinner";
 import {
-  type GroupStats,
   generateLogReport,
   generateTableSummary,
   getGroupStats,
   getLogReport,
   getTableSummary,
+  type GroupStats,
   type LogInsightReport,
   type TableSummaryResponse,
 } from "#/lib/logs";
@@ -264,12 +264,12 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
         {/* No AI Report yet */}
         <Card className={"border-dashed"}>
           <CardContent className={"flex flex-col items-center gap-4 py-12"}>
-            <div className={"bg-muted rounded-lg p-2"}>
-              <FileTextIcon className={"text-muted-foreground size-5"} />
+            <div className={"rounded-lg bg-muted p-2"}>
+              <FileTextIcon className={"size-5 text-muted-foreground"} />
             </div>
             <div className={"text-center"}>
               <p className={"font-semibold"}>No AI Report Yet</p>
-              <p className={"text-muted-foreground mt-1 max-w-sm text-sm"}>
+              <p className={"mt-1 max-w-sm text-sm text-muted-foreground"}>
                 Generate an AI-powered insight report to see summaries, severity analysis, anomalies, and
                 recommendations for this log group.
               </p>
@@ -317,12 +317,12 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
 
       {/* AI Insight Report */}
       <div className={"flex flex-col gap-4"}>
-        <h2 className={"text-muted-foreground flex items-center gap-2 text-sm font-medium"}>
+        <h2 className={"flex items-center gap-2 text-sm font-medium text-muted-foreground"}>
           <SparklesIcon className={"size-4"} />
           AI Insight Report
         </h2>
         <div
-          className={"bg-muted/20 flex items-center gap-4 rounded-lg border p-4"}
+          className={"flex items-center gap-4 rounded-lg border bg-muted/20 p-4"}
           style={{ borderColor: `${severityAttrs.hex}25` }}
         >
           <div
@@ -336,9 +336,9 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
               <span className={"text-sm font-semibold uppercase"} style={{ color: severityAttrs.hex }}>
                 {report.severity}
               </span>
-              <span className={"text-muted-foreground text-xs"}>Severity</span>
+              <span className={"text-xs text-muted-foreground"}>Severity</span>
             </div>
-            <p className={"text-muted-foreground mt-0.5 text-sm leading-relaxed"}>{report.summary}</p>
+            <p className={"mt-0.5 text-sm leading-relaxed text-muted-foreground"}>{report.summary}</p>
           </div>
         </div>
 
@@ -359,7 +359,7 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
             </CardHeader>
             <CardContent>
               {report.top_errors.length === 0 ? (
-                <p className={"text-muted-foreground text-sm"}>No top errors identified.</p>
+                <p className={"text-sm text-muted-foreground"}>No top errors identified.</p>
               ) : (
                 <ul className={"space-y-1.5"}>
                   {report.top_errors.map((error, index) => (
@@ -381,13 +381,13 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
         <Card>
           <CardHeader className={"pb-2"}>
             <CardTitle className={"flex items-center gap-2 text-sm font-medium"}>
-              <FileTextIcon className={"text-muted-foreground size-4"} />
+              <FileTextIcon className={"size-4 text-muted-foreground"} />
               Log Sequence Narrative
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div
-              className={"bg-muted/30 rounded-lg border-l-4 p-4 text-sm leading-relaxed"}
+              className={"rounded-lg border-l-4 bg-muted/30 p-4 text-sm leading-relaxed"}
               style={{ borderLeftColor: `${severityAttrs.hex}60` }}
             >
               {report.log_sequence_narrative}
@@ -400,13 +400,13 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
           <Card>
             <CardHeader className={"pb-2"}>
               <CardTitle className={"flex items-center gap-2 text-sm font-medium"}>
-                <LightbulbIcon className={"text-muted-foreground size-4"} />
+                <LightbulbIcon className={"size-4 text-muted-foreground"} />
                 Recommendations
               </CardTitle>
             </CardHeader>
             <CardContent>
               {report.recommendations.length === 0 ? (
-                <p className={"text-muted-foreground text-sm"}>No recommendations.</p>
+                <p className={"text-sm text-muted-foreground"}>No recommendations.</p>
               ) : (
                 <ul className={"space-y-2"}>
                   {report.recommendations.map((rec, index) => (
@@ -430,13 +430,13 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
           <Card>
             <CardHeader className={"pb-2"}>
               <CardTitle className={"flex items-center gap-2 text-sm font-medium"}>
-                <AlertTriangleIcon className={"text-muted-foreground size-4"} />
+                <AlertTriangleIcon className={"size-4 text-muted-foreground"} />
                 Anomalies
               </CardTitle>
             </CardHeader>
             <CardContent>
               {report.anomalies.length === 0 ? (
-                <p className={"text-muted-foreground text-sm"}>No anomalies detected.</p>
+                <p className={"text-sm text-muted-foreground"}>No anomalies detected.</p>
               ) : (
                 <ul className={"space-y-2"}>
                   {report.anomalies.map((anomaly, index) => (
@@ -449,7 +449,7 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
                       <ShieldAlertIcon className={"mt-0.5 size-4 shrink-0 text-rose-400"} />
                       <div>
                         <span className={"text-xs font-medium text-rose-400 uppercase"}>Anomaly {index + 1}</span>
-                        <p className={"text-muted-foreground mt-0.5"}>{anomaly}</p>
+                        <p className={"mt-0.5 text-muted-foreground"}>{anomaly}</p>
                       </div>
                     </li>
                   ))}
@@ -460,8 +460,8 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
         </div>
 
         {/* Action Row */}
-        <div className={"bg-muted/20 flex items-center justify-between gap-4 rounded-lg border px-4 py-3"}>
-          <p className={"text-muted-foreground text-xs"}>Run the analysis again with fresh data.</p>
+        <div className={"flex items-center justify-between gap-4 rounded-lg border bg-muted/20 px-4 py-3"}>
+          <p className={"text-xs text-muted-foreground"}>Run the analysis again with fresh data.</p>
           <Button disabled={generating} onClick={() => void handleGenerate()} size={"sm"} variant={"outline"}>
             {generating ? <Spinner className={"size-3"} /> : <RefreshCwIcon />}
             {generating ? "Generating..." : "Regenerate Report"}
@@ -471,7 +471,7 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
 
       {/* Per-Table Reports */}
       <div className={"flex flex-col gap-4"}>
-        <h2 className={"text-muted-foreground flex items-center gap-2 text-sm font-medium"}>
+        <h2 className={"flex items-center gap-2 text-sm font-medium text-muted-foreground"}>
           <TableIcon className={"size-4"} />
           Per-Table Reports
         </h2>
@@ -503,12 +503,12 @@ function PerTableReportsGrid({
     return (
       <Card className={"border-dashed"}>
         <CardContent className={"flex flex-col items-center gap-3 py-10"}>
-          <div className={"bg-muted rounded-lg p-2"}>
-            <TableIcon className={"text-muted-foreground size-5"} />
+          <div className={"rounded-lg bg-muted p-2"}>
+            <TableIcon className={"size-5 text-muted-foreground"} />
           </div>
           <div className={"text-center"}>
             <p className={"text-sm font-medium"}>No tables available</p>
-            <p className={"text-muted-foreground text-xs"}>Upload and parse log files to generate per-table reports.</p>
+            <p className={"text-xs text-muted-foreground"}>Upload and parse log files to generate per-table reports.</p>
           </div>
         </CardContent>
       </Card>
@@ -529,8 +529,8 @@ function PerTableReportsGrid({
             <CardHeader className={"pb-3"}>
               <div className={"flex items-center justify-between gap-2"}>
                 <CardTitle className={"flex items-center gap-2 font-mono text-sm"}>
-                  <div className={"bg-muted rounded-lg p-1.5"}>
-                    <TableIcon className={"text-muted-foreground size-3.5 shrink-0"} />
+                  <div className={"rounded-lg bg-muted p-1.5"}>
+                    <TableIcon className={"size-3.5 shrink-0 text-muted-foreground"} />
                   </div>
                   <Link
                     className={"truncate underline-offset-2 hover:underline"}
@@ -562,18 +562,18 @@ function PerTableReportsGrid({
                 </div>
               ) : report !== null ? (
                 <>
-                  <p className={"text-muted-foreground text-sm leading-relaxed"}>{report.summary}</p>
+                  <p className={"text-sm leading-relaxed text-muted-foreground"}>{report.summary}</p>
 
                   {report.key_observations.length > 0 && (
                     <div>
-                      <p className={"text-muted-foreground mb-1.5 flex items-center gap-1.5 text-xs font-medium"}>
+                      <p className={"mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"}>
                         <BarChart3Icon className={"size-3"} />
                         Key Observations
                       </p>
                       <ul className={"space-y-1"}>
                         {report.key_observations.map((obs, i) => (
-                          <li className={"text-muted-foreground flex items-start gap-2 text-xs"} key={i}>
-                            <span className={"bg-muted-foreground/40 mt-1.5 block size-1 shrink-0 rounded-full"} />
+                          <li className={"flex items-start gap-2 text-xs text-muted-foreground"} key={i}>
+                            <span className={"mt-1.5 block size-1 shrink-0 rounded-full bg-muted-foreground/40"} />
                             <span>{obs}</span>
                           </li>
                         ))}
@@ -583,14 +583,14 @@ function PerTableReportsGrid({
 
                   {report.next_actions.length > 0 && (
                     <div>
-                      <p className={"text-muted-foreground mb-1.5 flex items-center gap-1.5 text-xs font-medium"}>
+                      <p className={"mb-1.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground"}>
                         <LightbulbIcon className={"size-3"} />
                         Next Actions
                       </p>
                       <ul className={"space-y-1"}>
                         {report.next_actions.map((action, i) => (
-                          <li className={"text-muted-foreground flex items-start gap-2 text-xs"} key={i}>
-                            <span className={"bg-muted-foreground/40 mt-1.5 block size-1 shrink-0 rounded-full"} />
+                          <li className={"flex items-start gap-2 text-xs text-muted-foreground"} key={i}>
+                            <span className={"mt-1.5 block size-1 shrink-0 rounded-full bg-muted-foreground/40"} />
                             <span>{action}</span>
                           </li>
                         ))}
@@ -606,7 +606,7 @@ function PerTableReportsGrid({
                       </p>
                       <ul className={"space-y-1"}>
                         {report.errors_or_anomalies.map((err, i) => (
-                          <li className={"text-muted-foreground flex items-start gap-2 text-xs"} key={i}>
+                          <li className={"flex items-start gap-2 text-xs text-muted-foreground"} key={i}>
                             <span className={"mt-1.5 block size-1 shrink-0 rounded-full bg-rose-400/60"} />
                             <span>{err}</span>
                           </li>
@@ -630,7 +630,7 @@ function PerTableReportsGrid({
                 </>
               ) : (
                 <div className={"flex flex-col items-center gap-3 py-4"}>
-                  <p className={"text-muted-foreground text-sm"}>No summary yet.</p>
+                  <p className={"text-sm text-muted-foreground"}>No summary yet.</p>
                   <Button
                     className={"h-7 text-xs"}
                     disabled={generating}

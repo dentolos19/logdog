@@ -19,14 +19,14 @@ export function StatCard({ title, value, description, icon: Icon, loading = fals
       <CardContent className={"flex h-full flex-col justify-between gap-3"}>
         <div className={"flex items-start justify-between"}>
           <div className={"flex flex-col gap-1"}>
-            <span className={"text-muted-foreground text-sm"}>{title}</span>
+            <span className={"text-sm text-muted-foreground"}>{title}</span>
             {loading ? <Skeleton className={"h-8 w-20"} /> : <span className={"text-3xl font-semibold"}>{value}</span>}
           </div>
-          <div className={"bg-muted rounded-lg p-2"}>
-            <Icon className={"text-muted-foreground size-5"} />
+          <div className={"rounded-lg bg-muted p-2"}>
+            <Icon className={"size-5 text-muted-foreground"} />
           </div>
         </div>
-        {description !== undefined && <span className={"text-muted-foreground text-xs"}>{description}</span>}
+        {description !== undefined && <span className={"text-xs text-muted-foreground"}>{description}</span>}
       </CardContent>
     </Card>
   );

@@ -179,7 +179,7 @@ function TableGroupRows({
       {group.tables.map((table, index) => (
         <TableRow
           className={`transition-all duration-500 ${
-            isHighlighted || highlightedTableIds.has(table.id) ? "bg-primary/10 ring-primary/40 ring-1" : ""
+            isHighlighted || highlightedTableIds.has(table.id) ? "bg-primary/10 ring-1 ring-primary/40" : ""
           } ${group.hasMultipleTables && index === 0 ? "border-t-2" : ""}`}
           key={table.id}
           ref={(element) => {
@@ -193,11 +193,11 @@ function TableGroupRows({
             <TableCell className={"align-middle"} rowSpan={group.tables.length}>
               <div className={"flex flex-col gap-0.5"}>
                 <div className={"flex items-center gap-2"}>
-                  <FileTextIcon className={"text-muted-foreground size-4 shrink-0"} />
+                  <FileTextIcon className={"size-4 shrink-0 text-muted-foreground"} />
                   <span className={"truncate font-mono text-sm font-medium"}>{group.label}</span>
                 </div>
                 {formattedDate !== null && formattedSize !== null && (
-                  <div className={"text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"}>
+                  <div className={"flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"}>
                     <span>
                       Uploaded: <span className={"text-foreground"}>{formattedDate}</span>
                     </span>
@@ -211,11 +211,11 @@ function TableGroupRows({
           ) : null}
           <TableCell>
             <div className={"flex items-center gap-2"}>
-              <FileSpreadsheetIcon className={"text-muted-foreground size-4 shrink-0"} />
+              <FileSpreadsheetIcon className={"size-4 shrink-0 text-muted-foreground"} />
               <span className={"truncate font-mono text-sm font-medium"}>{table.name}</span>
             </div>
             {table.sourceFile === null && index === 0 && (
-              <span className={"text-muted-foreground text-xs"}>Source file unknown</span>
+              <span className={"text-xs text-muted-foreground"}>Source file unknown</span>
             )}
           </TableCell>
           <TableCell>
@@ -290,7 +290,7 @@ function DownloadButton({ entryId, table }: { entryId: string; table: TableSumma
         <DownloadIcon className={"size-4"} />
         Download
       </Button>
-      {downloadError !== null && <p className={"text-destructive text-xs"}>{downloadError}</p>}
+      {downloadError !== null && <p className={"text-xs text-destructive"}>{downloadError}</p>}
     </>
   );
 }
@@ -344,7 +344,7 @@ function ColumnDetailRow({ column }: { column: TableColumn }) {
           {column.primary_key && <Badge className={"text-xs"}>PK</Badge>}
         </div>
       </div>
-      {column.description !== "" && <p className={"text-muted-foreground text-xs"}>{column.description}</p>}
+      {column.description !== "" && <p className={"text-xs text-muted-foreground"}>{column.description}</p>}
     </div>
   );
 }

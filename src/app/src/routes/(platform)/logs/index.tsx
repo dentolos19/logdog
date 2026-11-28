@@ -17,7 +17,7 @@ import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from "#/compo
 import { Input } from "#/components/ui/input";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Spinner } from "#/components/ui/spinner";
-import { createLogGroup, type LogGroup, listLogGroups } from "#/lib/logs";
+import { createLogGroup, listLogGroups, type LogGroup } from "#/lib/logs";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
 
 export const Route = createFileRoute("/(platform)/logs/")({
@@ -157,7 +157,7 @@ function LogsPage() {
 
         {fetchError !== null && (
           <div className={"flex flex-col items-center gap-4 py-12 text-center"}>
-            <p className={"text-destructive text-sm"}>{fetchError}</p>
+            <p className={"text-sm text-destructive"}>{fetchError}</p>
             <Button onClick={() => void fetchGroups()} size={"sm"} variant={"outline"}>
               Try again
             </Button>
@@ -184,14 +184,14 @@ function LogsPage() {
           <div className={"flex flex-col gap-2"}>
             {groups.map((group) => (
               <Link
-                className={"group hover:bg-accent/50 flex items-center gap-4 rounded-md border p-4 transition-colors"}
+                className={"group flex items-center gap-4 rounded-md border p-4 transition-colors hover:bg-accent/50"}
                 key={group.id}
                 params={{ id: group.id }}
                 to={"/logs/$id"}
               >
                 <div className={"flex min-w-0 flex-col gap-0.5"}>
                   <span className={"text-sm font-medium"}>{group.name}</span>
-                  <span className={"text-muted-foreground text-xs"}>
+                  <span className={"text-xs text-muted-foreground"}>
                     {new Date(group.created_at).toLocaleDateString("en-US", {
                       month: "short",
                       day: "numeric",
@@ -199,7 +199,7 @@ function LogsPage() {
                     })}
                   </span>
                 </div>
-                <div className={"text-muted-foreground ml-auto flex items-center gap-3 text-xs tabular-nums"}>
+                <div className={"ml-auto flex items-center gap-3 text-xs text-muted-foreground tabular-nums"}>
                   <span>
                     {group.file_count} file{group.file_count !== 1 ? "s" : ""}
                   </span>

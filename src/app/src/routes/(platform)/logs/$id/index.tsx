@@ -28,11 +28,11 @@ import {
   deleteLogGroup,
   downloadWorkbookReport,
   getLogGroup,
+  listLogFiles,
+  listLogProcesses,
   type LogFile,
   type LogGroup,
   type LogProcess,
-  listLogFiles,
-  listLogProcesses,
   updateLogGroup,
 } from "#/lib/logs";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
@@ -421,7 +421,7 @@ function LogGroupPage() {
 
         {fetchError !== null && (
           <div className={"flex flex-col items-center gap-4 py-12 text-center"}>
-            <p className={"text-destructive text-sm"}>{fetchError}</p>
+            <p className={"text-sm text-destructive"}>{fetchError}</p>
             <Button onClick={() => void fetchGroup()} size={"sm"} variant={"outline"}>
               Try again
             </Button>
@@ -430,7 +430,7 @@ function LogGroupPage() {
 
         {group !== null && (
           <Tabs className={"h-full gap-0"} onValueChange={onTabChange} value={activeTab}>
-            <TabsList className={"bg-sidebar w-full rounded-none border-b"}>
+            <TabsList className={"w-full rounded-none border-b bg-sidebar"}>
               <TabsTrigger value={"data"}>Data</TabsTrigger>
               <TabsTrigger value={"processes"}>Processes</TabsTrigger>
               <TabsTrigger value={"chat"}>Chat</TabsTrigger>
