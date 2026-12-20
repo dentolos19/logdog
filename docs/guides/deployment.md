@@ -1,0 +1,32 @@
+# Deployment
+
+[Alchemy](https://alchemy.run) deploys every Cloudflare resource from [`alchemy.run.ts`](../../alchemy.run.ts): the Worker on `logdog.dennise.me`, the `logdog` and `logdog-megabase` D1 databases, the `logdog` R2 bucket, and the `logdog-server` container on the `Server` Durable Object class. It builds the Vite app, applies the migrations in `migrations/` and `migrations-megabase/`, and creates or updates everything in one step. See [decision 0003](../decisions/0003-alchemy-and-infisical.md).
+
+| Command                           | Action                                                               |
+| --------------------------------- | -------------------------------------------------------------------- |
+| `just plan`                       | Preview the changes `just deploy` would make, with the same options. |
+| `just deploy`                     | Deploy the `production` stage with Infisical's `prod` secrets.       |
+| `just environment=staging deploy` | Deploy a separate `staging` stage with Infisical's `dev` secrets.    |
+| `just environment=<name> destroy` | Delete every resource of a stage. Without `environment`, it refuses. |
+
+`plan` and `deploy` pass extra arguments to Alchemy, such as `--include Database --include Megabase --include Bucket` to deploy only the data resources.
+
+## Stages
+
+`environment` selects the stage. An empty environment or `production` deploys the `production` stage; any other name deploys its own stage. `workerName` in `alchemy.run.ts` is the only hard-coded name, and every resource name derives from it. In `production`, the Worker and bucket are `logdog`, the databases `logdog` and `logdog-megabase`, and the container `logdog-server`, the names deployed before Alchemy, which the stack adopts. Every other stage appends its name, so the `staging` stage's container is `logdog-server-staging`. Only `production` is served on `logdog.dennise.me`; other stages use their `workers.dev` URL.
+
+Deployed stages keep their state in Cloudflare, in the `logdog-state` Worker, so CI and every machine with the Cloudflare credentials share it. Secrets stored in state are encrypted with `ALCHEMY_PASSWORD`; keep it in a password manager, since losing it loses access to them. The deployment token needs access to Workers Scripts, Durable Objects, D1, R2, Containers, and the `logdog.dennise.me` zone's Workers routes.
+
+## Secrets
+
+Application secrets live in the `logdog` project in [Infisical](https://infisical.com): the `production` stage reads the `prod` environment, and every other stage reads `dev` unless a local `.env` exists. `production` never reads `.env`. Add any new key to the Worker's `env` in `alchemy.run.ts`, to `SECRETS` in [`container.ts`](../../src/lib/container.ts) when the server needs it, and to both Infisical environments.
+
+Supply `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and `ALCHEMY_PASSWORD` through the process environment. Locally, connect a machine identity once with `bunx alchemy profile edit --add Infisical`, or export `INFISICAL_TOKEN`.
+
+## Automatic Deployment
+
+A push to `main` runs the [Alchemy Deployment workflow](../../.github/workflows/deploy.yml) after the [Quality Gate](../../.github/workflows/test.yml) passes. It uses the GitHub `Production` environment, sets the deployment credentials from repository secrets, logs into Infisical with its OIDC token through the shared `GitHub` machine identity in `INFISICAL_IDENTITY_ID`, and runs `just deploy --yes`, since a push to `main` approves the plan printed in the log. The identity trusts only `main` of the `dentolos19` repositories, so a manual run from another branch fails before deploying.
+
+## Runtime Configuration
+
+The `logdog-server` container runs one `standard-1` instance, named `singleton`, which sleeps after ten minutes without requests. Parse jobs run on a thread pool inside it, so a restart mid-parse leaves its process `processing`; the user can start the parse again.

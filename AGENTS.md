@@ -1,34 +1,37 @@
 # Agent Instructions
 
-Logdog parses uploaded log files of any format into queryable tables and lets users explore them with tables, an AI chat assistant, and generated reports. It runs as a Cloudflare Worker that fronts a Python server container.
+Logdog parses uploaded log files of any format into queryable tables and lets users explore them with tables, an AI chat assistant, and generated reports. It runs on Cloudflare Workers at [logdog.dennise.me](https://logdog.dennise.me), with the Python server in Cloudflare Containers.
 
 ## Commands
 
-- `just setup`: Install dependencies, then create the local databases and apply migrations with Docker Compose.
-- `just install`: Install dependencies for the app with Bun and for the server with uv.
-- `just start`: Start Docker Compose, then run the app and the server together.
-- `just compose`: Start PostgreSQL and an S3 mock with Docker Compose, unless `CI=true`.
-- `just decompose`: Stop Docker Compose, unless `CI=true`.
-- `just build`: Build the app and its container.
-- `just check`: Lint, format, and type check the app with Bun, and the server with Ruff and ty.
-- `just test`: Run the app tests with Bun and the server tests with `unittest`.
-- `just migrate`: Create the local databases and apply Alembic migrations to both databases.
-- `just deploy`: Build, migrate, and deploy the Worker with combined app and server secrets. Use `just environment=production deploy` to select the `.env.production` files.
+- `just setup`: Install dependencies.
+- `just install`: Install Bun and uv dependencies from the lockfiles and generate the route tree.
+- `just start`: Run the app, both D1 databases, R2, and the server container locally with `alchemy dev` on port 3000.
+- `just check`: Lint, format, and type-check TypeScript and Python. It can rewrite files.
+- `just test`: Run the TypeScript and Python test suites against in-memory SQLite.
+- `just secure`: Scan for leaked secrets, vulnerable dependencies, unsafe workflows, and risky code. See [Security Checks](docs/guides/security-checks.md).
+- `just plan`: Preview what `just deploy` would create, replace, or change.
+- `just deploy`: Create or update every resource, apply migrations, and deploy with Alchemy, using secrets from Infisical. Set `environment=<name>` to deploy another stage.
+- `just destroy`: Delete every resource of a stage. Refuses to run without an explicit `environment`.
 
 ## Stack
 
-TanStack Start on Cloudflare Workers with a Durable Object that fronts a server container in [`src/app`](src/app), and FastAPI with SQLAlchemy, Alembic, PostgreSQL, S3-compatible storage, and OpenRouter in [`src/server`](src/server).
+TanStack Start, React, TypeScript, Tailwind CSS, and shadcn/ui on Cloudflare Workers, deployed with Alchemy and Infisical; a FastAPI server in Cloudflare Containers (`src/server/`) that reaches the data through the Worker; two D1 databases with Drizzle migrations; a private R2 bucket; OpenRouter; and Bun, uv, and Just for tooling.
 
 ## Rules
 
 - Run every command from the repository root.
-- Define the main database models in [`src/server/src/lib/models.py`](src/server/src/lib/models.py) and the parsed-table store models in [`src/server/src/lib/megabase_models.py`](src/server/src/lib/megabase_models.py). Generate Alembic migrations into `src/server/migrations/versions/`.
-- Keep app values in `src/app/.env` and server values in `src/server/.env`. Declare each Worker secret in [`src/app/cloudflare.config.ts`](src/app/cloudflare.config.ts), [`deploy-secrets.py`](src/app/scripts/deploy-secrets.py), the matching `.env.template`, and the deployment workflow ([0001](docs/decisions/0001-per-project-env-files.md)).
+- Define the main tables in [`src/lib/database/schema.ts`](src/lib/database/schema.ts) and the parsed-table registry in [`src/lib/database/megabase.ts`](src/lib/database/megabase.ts), then generate migrations with `bun x drizzle-kit generate` or `bun x drizzle-kit generate --config drizzle.megabase.config.ts`. Parsed tables themselves are created at runtime.
+- The Python server writes SQLite through the data bridge with raw SQL: lowercase text UUIDs, ISO 8601 timestamps with milliseconds, JSON as text, and related writes in one `batch()`. See [decision 0004](docs/decisions/0004-d1-r2-and-data-bridge.md).
+- Declare every app secret in the Worker's `env` in [`alchemy.run.ts`](alchemy.run.ts) and in the `dev` and `prod` environments of the `logdog` Infisical project ([0003](docs/decisions/0003-alchemy-and-infisical.md)).
 - Use the files in [`samples`](samples) to exercise the parsers.
+- Keep temporary scripts, logs, and downloads under the gitignored `.tmp/` directory.
 
 ## Documentation
 
 - [Product Specifications](PRODUCT.md)
 - [Design System](DESIGN.md)
 - [Documentation Guidelines](docs/README.md)
-- [Cloudflare Development](docs/guides/cloudflare.md)
+- [Local Development](docs/guides/development.md)
+- [Deployment](docs/guides/deployment.md)
+- [Security Checks](docs/guides/security-checks.md)

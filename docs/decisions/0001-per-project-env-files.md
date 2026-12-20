@@ -1,6 +1,6 @@
 # 0001. Per-Project Environment Files
 
-- Status: Accepted
+- Status: Superseded by 0003
 - Date: 2026-11-28
 
 ## Context

@@ -18,10 +18,10 @@ Users upload logs into log groups, and Logdog detects their structure, normalize
 ## Tech Stack
 
 - [TanStack Start](https://tanstack.com/start/latest) with [React](https://react.dev) for the web app and its routes.
-- [Cloudflare Workers](https://developers.cloudflare.com/workers) for hosting, with [Containers](https://developers.cloudflare.com/containers) running the server behind a Durable Object.
 - [shadcn/ui](https://ui.shadcn.com) and [Tailwind CSS](https://tailwindcss.com) for the interface.
-- [FastAPI](https://fastapi.tiangolo.com) for the server API and parsing pipelines.
-- [SQLAlchemy](https://www.sqlalchemy.org) and [Alembic](https://alembic.sqlalchemy.org) with [PostgreSQL](https://www.postgresql.org) for accounts, log groups, and parsed tables.
+- [FastAPI](https://fastapi.tiangolo.com) for the server API and parsing pipelines, running in [Cloudflare Containers](https://developers.cloudflare.com/containers) behind a Durable Object.
+- [Cloudflare D1](https://developers.cloudflare.com/d1) for accounts, log groups, and parsed tables, with [Drizzle](https://orm.drizzle.team) migrations, and [R2](https://developers.cloudflare.com/r2) for uploaded files.
+- [Cloudflare Workers](https://developers.cloudflare.com/workers) for hosting, deployed with [Alchemy](https://alchemy.run) and secrets from [Infisical](https://infisical.com).
 - [OpenRouter](https://openrouter.ai) for AI-assisted parsing, chat, and reports.
 - [Bun](https://bun.sh) and [uv](https://docs.astral.sh/uv) for dependencies, checks, and tests.
 
@@ -29,32 +29,26 @@ Users upload logs into log groups, and Logdog detects their structure, normalize
 
 ### Prerequisites
 
-- [Bun](https://bun.sh) 1.4 or newer
-- [uv](https://docs.astral.sh/uv)
+- [Bun](https://bun.sh) 1.5 or newer
+- [uv](https://docs.astral.sh/uv) with Python 3.13
+- [Docker](https://docs.docker.com/get-started/get-docker) for the local server container
 - [Just](https://just.systems)
-- [Docker](https://docs.docker.com/get-started/get-docker) with Docker Compose
 
 ### Setup
 
-1. Copy the app environment template and fill in `OPENROUTER_API_KEY`.
-
-   ```sh
-   cp src/app/.env.template src/app/.env
-   ```
-
-2. Copy the server environment template and fill in `OPENROUTER_API_KEY` and `SECRET_KEY`.
-
-   ```sh
-   cp src/server/.env.template src/server/.env
-   ```
-
-3. Install dependencies, then create the local databases and apply migrations.
+1. Install dependencies.
 
    ```sh
    just setup
    ```
 
-4. Start the app and the server, then open `http://localhost:3000`.
+2. Connect Alchemy to the `logdog` project in Infisical. Without Infisical access, ask the owner for the secrets and put them into `.env`.
+
+   ```sh
+   bunx alchemy profile edit --add Infisical
+   ```
+
+3. Start the app and open `http://localhost:3000`. D1, R2, and the server container all run on this machine.
 
    ```sh
    just start
@@ -66,7 +60,9 @@ Users upload logs into log groups, and Logdog detects their structure, normalize
 - [Product Specifications](PRODUCT.md)
 - [Design System](DESIGN.md)
 - [Documentation Guidelines](docs/README.md)
-- [Cloudflare Development](docs/guides/cloudflare.md)
+- [Local Development](docs/guides/development.md)
+- [Deployment](docs/guides/deployment.md)
+- [Security Checks](docs/guides/security-checks.md)
 
 ## License
 

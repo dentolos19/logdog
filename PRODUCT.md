@@ -41,7 +41,7 @@ Uploads are checked as a batch before any file is saved. Archives and workbook c
 
 - Each log group has a persistent chat in which an AI assistant lists available tables, runs SQL queries, and renders charts, tables, and statistics as widgets.
 
-Chat SQL queries are read-only and may reference only tables belonging to the current log group, including inside subqueries and common table expressions. A restricted set of built-in aggregate, date, text, numeric, and window functions is supported. Custom functions, custom operators, and database metadata queries are rejected. Results are limited to 500 rows, and PostgreSQL queries have a five-second timeout.
+Chat SQL queries are read-only and may reference only tables belonging to the current log group, including inside subqueries and common table expressions. A restricted set of built-in aggregate, date, text, numeric, and window functions is supported. Custom functions, custom operators, and database metadata queries are rejected. Queries run on the separate parsed-table database, so they can never reach accounts or other metadata. Results are limited to 500 rows, and D1 stops any query after 30 seconds.
 
 ### Reports
 
