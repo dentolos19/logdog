@@ -22,7 +22,7 @@ for name in (
     "AWS_SECRET_ACCESS_KEY",
 ):
     os.environ[name] = "test"
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "server"))
 
 import jwt
 from fastapi import HTTPException
@@ -43,7 +43,7 @@ from routes.auth import (
 
 class TokenTests(unittest.TestCase):
     def setUp(self):
-        temporary_root = Path(__file__).resolve().parents[3] / ".tmp"
+        temporary_root = Path(__file__).resolve().parents[1] / ".tmp"
         temporary_root.mkdir(exist_ok=True)
         self.directory = tempfile.TemporaryDirectory(dir=temporary_root)
         self.engine = create_engine(f"sqlite:///{self.directory.name}/tokens.db")

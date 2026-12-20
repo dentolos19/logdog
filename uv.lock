@@ -785,7 +785,7 @@ wheels = [
 ]
 
 [[package]]
-name = "logdog-server"
+name = "logdog"
 version = "1.0.0"
 source = { virtual = "." }
 dependencies = [

@@ -24,7 +24,7 @@ for name in (
     "AWS_SECRET_ACCESS_KEY",
 ):
     os.environ[name] = "test"
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "server"))
 
 from fastapi import HTTPException, UploadFile
 
@@ -172,7 +172,7 @@ class ArchiveTests(unittest.TestCase):
 
     def test_sample_workbook_still_decodes(self):
         sample = (
-            Path(__file__).resolve().parents[3] / "samples" / "sensor_readings.xlsx"
+            Path(__file__).resolve().parents[1] / "samples" / "sensor_readings.xlsx"
         )
         self.assertTrue(orchestrator._decode_payload(sample.name, sample.read_bytes()))
         with (

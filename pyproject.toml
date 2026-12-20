@@ -1,5 +1,5 @@
 [project]
-name = "logdog-server"
+name = "logdog"
 version = "1.0.0"
 requires-python = ">=3.12,<3.14"
 dependencies = [
@@ -27,3 +27,6 @@ dev = ["ruff", "ty"]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Query", "fastapi.Form"]
+
+[tool.ty.environment]
+extra-paths = ["./src/server"]

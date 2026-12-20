@@ -1,21 +1,16 @@
-FROM python:3.13-slim
+FROM ghcr.io/astral-sh/uv:0.13.7-python3.13-trixie-slim
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
-
+ENV UV_NO_DEV=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
 WORKDIR /app
 
-COPY pyproject.toml .
-COPY uv.lock .
-RUN uv pip install --system -r pyproject.toml
-
-COPY . .
+COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --locked
+COPY src/server/ ./src/server/
 
 RUN adduser -u 5678 --disabled-password --gecos "" app && chown -R app /app
 USER app
 
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
-
 EXPOSE 3001
-
-CMD ["uvicorn", "main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "3001"]
+CMD ["/app/.venv/bin/uvicorn", "main:app", "--app-dir", "src/server", "--host", "0.0.0.0", "--port", "3001"]

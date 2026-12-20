@@ -6,7 +6,7 @@ const workerName = "logdog";
 
 const server = defineContainer({
   name: `${workerName}-server`,
-  image: { dockerfile: "../server/Dockerfile" },
+  image: { dockerfile: "./src/server/Dockerfile" },
   instanceType: "standard-1",
   maxInstances: 1,
 });

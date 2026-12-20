@@ -11,12 +11,12 @@ setup: install
     just environment={{ quote(environment) }} decompose
 
 install:
-    cd src/app && bun install --frozen-lockfile
-    cd src/server && uv sync --frozen
+    bun install --frozen-lockfile
+    uv sync --frozen
 
 start: compose
-    cd src/server && uv run --env-file {{ quote(dotenv_file) }} sh -c 'cd ../app && bun run dev' & \
-    cd src/server && uv run --env-file {{ quote(dotenv_file) }} src/main.py & \
+    uv run --env-file {{ quote("src/server/" + dotenv_file) }} bun run dev & \
+    uv run --env-file {{ quote("src/server/" + dotenv_file) }} src/server/main.py & \
     wait
     just environment={{ quote(environment) }} decompose
 
@@ -27,15 +27,15 @@ decompose:
     if [ "${CI:-false}" != "true" ]; then docker compose down; fi
 
 build:
-    cd src/app && bun run build
+    bun run build
 
 check:
-    cd src/app && bun lint --fix && bun fmt && bun check --no-script
-    cd src/server && uv run ruff check --fix && uv run ruff format && uv run ty check
+    bun lint --fix && bun fmt && bun check --no-script
+    uv run ruff check --fix && uv run ruff format && uv run ty check
 
 test:
-    cd src/app && bun test
-    cd src/server && uv run python -m unittest discover -s tests
+    bun test
+    uv run python -m unittest discover -s tests
 
 migrate: compose
     if [ "${CI:-false}" != "true" ]; then docker compose exec -T database psql -v ON_ERROR_STOP=1 -U logdog -d postgres -f /docker-entrypoint-initdb.d/init.sql; fi
@@ -48,7 +48,6 @@ deploy: install build
     mkdir -p .tmp
     secrets_file="$(mktemp "$(pwd)/.tmp/deploy-secrets.XXXXXX")"
     trap 'rm -f "$secrets_file"' EXIT
-    (cd src/server && uv run python ../app/scripts/deploy-secrets.py {{ quote(dotenv_file) }} {{ quote("../app/" + dotenv_file) }}) > "$secrets_file"
+    uv run python scripts/deploy-secrets.py {{ quote("src/server/" + dotenv_file) }} {{ quote("src/app/" + dotenv_file) }} > "$secrets_file"
     CI=true just environment={{ quote(environment) }} migrate
-    cd src/app
     bun run deploy --prebuilt --secrets-file "$secrets_file"

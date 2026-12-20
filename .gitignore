@@ -12,7 +12,7 @@
 .tmp/
 .venv/
 .wrangler/
-/src/app/src/routeTree.gen.ts
+/src/routeTree.gen.ts
 Desktop.ini
 Thumbs.db
 __pycache__/

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 test("deployment secrets combine both services and reject missing values", () => {
-  const root = resolve(import.meta.dir, "../../..");
+  const root = resolve(import.meta.dir, "..");
   const temp = join(root, ".tmp");
   mkdirSync(temp, { recursive: true });
   const dir = mkdtempSync(join(temp, "deploy-secrets-"));
@@ -27,8 +27,8 @@ test("deployment secrets combine both services and reject missing values", () =>
     writeFileSync(app, 'OPENROUTER_MODEL="app value"\n');
     const run = () =>
       Bun.spawnSync({
-        cmd: ["uv", "run", "--frozen", "python", "../app/scripts/deploy-secrets.py", server, app],
-        cwd: join(root, "src/server"),
+        cmd: ["uv", "run", "--frozen", "python", "scripts/deploy-secrets.py", server, app],
+        cwd: root,
       });
     const result = run();
     expect(result.exitCode).toBe(0);
