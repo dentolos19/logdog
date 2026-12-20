@@ -18,10 +18,10 @@ const infisicalProject = "logdog";
 const domain = "logdog.dennise.me";
 
 /**
- * Derives every resource name from `workerName`. Production keeps the names deployed before Alchemy, so adopting
- * them keeps the live Worker and container, and every other stage appends its own name, so `logdog-server` becomes
- * `logdog-server-staging`. Names only allow lowercase letters, digits, and hyphens, so `dev_dennise` becomes
- * `dev-dennise`.
+ * Derives every resource name from `workerName`: the app Worker is `logdog-app`, the container `logdog-backend`, and
+ * the databases and bucket `logdog` and `logdog-megabase`. Every stage other than production appends its own name, so
+ * `logdog-backend` becomes `logdog-backend-staging`. Names only allow lowercase letters, digits, and hyphens, so
+ * `dev_dennise` becomes `dev-dennise`.
  */
 const names = Effect.gen(function* () {
   const { stage } = yield* Stack;
@@ -56,7 +56,7 @@ export const App = Cloudflare.Website.Vite(
     const name = yield* names;
     const production = stage === productionStage;
     return {
-      name: name(),
+      name: name("app"),
       main: "./src/server.ts",
       compatibility: { date: "2026-10-01", flags: ["nodejs_compat"] },
       // Production is served only on its custom domain; other stages use their workers.dev URL.
@@ -80,7 +80,7 @@ export const App = Cloudflare.Website.Vite(
         BUCKET: yield* Bucket,
         // The whole Python API runs in one container instance. See decision 0002.
         SERVER: Cloudflare.Container<Server>("Server", {
-          name: name("server"),
+          name: name("backend"),
           className: "Server",
           context: import.meta.dirname,
           dockerfile: "./src/server/Dockerfile",
@@ -124,9 +124,5 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const app = yield* App;
     return { url: app.url };
-  }).pipe(
-    // Takes over resources deployed before Alchemy, keeping the live Worker and container, instead of failing on the
-    // conflict.
-    Alchemy.AdoptPolicy.adopt(true),
-  ),
+  }),
 );

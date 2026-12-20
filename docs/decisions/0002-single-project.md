@@ -10,7 +10,7 @@ Logdog was two projects: the TanStack Start app in `src/app` with its own `packa
 ## Decision
 
 - **Layout**: The app lives at the repository root (`package.json`, `src/`, `tests/`), and the server's modules move to `src/server/` beside its `Dockerfile`. `pyproject.toml`, `uv.lock`, and `.python-version` sit at the root, and one `tests/` folder holds the Bun and Python suites. One `Justfile`, `.gitignore`, and `.dockerignore` serve both.
-- **Server**: The whole Python API stays one container application, `logdog-server`, on the `Server` Durable Object class with one `standard-1` instance named `singleton`, as before. It runs in its container in development too, so local and deployed runs share one path.
+- **Server**: The whole Python API stays one container application on the `Server` Durable Object class with one `standard-1` instance named `singleton`, as before. It was `logdog-server` and is `logdog-backend` since the cutover in [0003](0003-alchemy-and-infisical.md). It runs in its container in development too, so local and deployed runs share one path.
 
 ### Alternatives Considered
 
