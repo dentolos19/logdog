@@ -29,4 +29,4 @@ D1 is SQLite: it has no interactive transactions, row locks, `jsonb`, or case-se
 - SQLAlchemy, Alembic, `psycopg`, `boto3`, and Docker Compose are gone, and both test suites run on in-memory SQLite without services.
 - The chat assistant writes SQLite. Postgres-only functions pass validation but fail when run.
 - D1 stops a query after 30 seconds instead of the old five-second Postgres timeout.
-- The production data must be copied from Neon before the cutover in the [migration plan](../plans/2026-12-20-alchemy-d1-r2-migration.md).
+- The production data was copied from Neon before the cutover, and Neon was then retired.

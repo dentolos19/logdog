@@ -29,5 +29,5 @@ The workflow keeps the GitHub `Production` environment and its push trigger on `
 - One file describes the infrastructure, and a stage is one command away for testing.
 - Manual workflow runs deploy only `main`.
 - Losing `ALCHEMY_PASSWORD` loses access to the secrets stored in state.
-- The secrets and variables in the GitHub `Production` environment are unused since the cutover, and are removed in the [migration plan](../plans/2026-12-20-alchemy-d1-r2-migration.md).
+- The secrets and variables in the GitHub `Production` environment became unused at the cutover and were removed.
 - With the old Worker deleted, rolling back means redeploying the Neon release from Git, and requests made after the cutover exist only in D1 and R2.
