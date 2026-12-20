@@ -17,22 +17,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time
 from typing import Any
 
-from sqlalchemy.orm import Session
-
-from lib.database import SessionLocal
-from lib.megabase import (
-    SessionLocal as MegabaseSessionLocal,
-)
-from lib.megabase import (
-    create_table as megabase_create_table,
-)
-from lib.megabase import (
-    init_megabase,
-)
-from lib.megabase import (
-    insert_record as megabase_insert_record,
-)
-from lib.models import Asset, LogFile, LogGroup, LogProcess, LogTable
+from lib.database import NOW, Batch, Database, DataError, connect, megabase
+from lib.megabase import create_table as megabase_create_table
+from lib.megabase import drop_table as megabase_drop_table
+from lib.megabase import insert_records as megabase_insert_records
 from lib.storage import download_file
 from parsers.binary import (
     binary_metadata,
@@ -43,6 +31,8 @@ from parsers.contracts import (
     BINARY_PARSER_KEY,
     ClassificationResult,
     ParserPipelineResult,
+    TableDefinition,
+    build_ddl,
 )
 from parsers.normalization import sanitize_db_value
 from parsers.preprocessor import FileInput, LogPreprocessorService
@@ -96,40 +86,41 @@ def create_process(
     file_ids: list[str] | None = None,
     file_id: str | None = None,
 ) -> str:
-    db = SessionLocal()
-    try:
-        group = db.query(LogGroup).filter_by(id=_uuid_or_raw(group_id)).first()
-        if group is None:
-            raise ValueError(f"Log group '{group_id}' not found.")
+    db = connect()
+    group = db.execute(
+        "SELECT profile_name FROM log_groups WHERE id=?", (str(group_id),)
+    ).first()
+    if group is None:
+        raise ValueError(f"Log group '{group_id}' not found.")
 
-        classification_json: str | None = None
-        if file_inputs:
-            classification = LogPreprocessorService(
-                table_name="logs", profile_name=group.profile_name
-            ).classify(file_inputs)
-            classification_json = classification.model_dump_json()
+    classification_json: str | None = None
+    if file_inputs:
+        classification = LogPreprocessorService(
+            table_name="logs", profile_name=group.profile_name
+        ).classify(file_inputs)
+        classification_json = classification.model_dump_json()
 
-        process = LogProcess(
-            group_id=_uuid_or_raw(group_id),
-            file_id=_uuid_or_raw(file_id) if file_id else None,
-            status="queued",
-            classification=classification_json,
+    process_id = str(uuid.uuid4())
+    db.execute(
+        """INSERT INTO log_processes (id,group_id,file_id,status,classification)
+        VALUES (?,?,?,'queued',?)""",
+        (
+            process_id,
+            str(group_id),
+            str(file_id) if file_id else None,
+            classification_json,
+        ),
+    )
+
+    if file_ids:
+        logger.info(
+            "Created process %s for group %s with %d file id(s).",
+            process_id,
+            group_id,
+            len(file_ids),
         )
-        db.add(process)
-        db.commit()
-        db.refresh(process)
 
-        if file_ids:
-            logger.info(
-                "Created process %s for group %s with %d file id(s).",
-                process.id,
-                group_id,
-                len(file_ids),
-            )
-
-        return str(process.id)
-    finally:
-        db.close()
+    return process_id
 
 
 def enqueue_process(
@@ -148,16 +139,7 @@ def enqueue_process(
 
 
 def mark_process_failed(process_id: str, group_id: str, message: str) -> None:
-    db = SessionLocal()
-    try:
-        process = (
-            db.query(LogProcess)
-            .filter_by(id=_uuid_or_raw(process_id), group_id=_uuid_or_raw(group_id))
-            .first()
-        )
-        _fail(db=db, process=process, message=message)
-    finally:
-        db.close()
+    _fail(connect(), str(process_id), message, group_id=str(group_id))
 
 
 def orchestrate_files(
@@ -166,35 +148,26 @@ def orchestrate_files(
     persist: bool = True,
     use_llm: bool = True,
 ) -> ParserPipelineResult:
-    db = SessionLocal()
-    megabase_db = MegabaseSessionLocal()
-    try:
-        register_pipelines()
-        init_megabase(megabase_db)
+    db = connect()
+    register_pipelines()
 
-        group = db.query(LogGroup).filter_by(id=_uuid_or_raw(group_id)).first()
-        profile_name = group.profile_name if group is not None else "default"
-        preprocessor = LogPreprocessorService(
-            table_name="logs", use_llm=use_llm, profile_name=profile_name
-        )
-        classification = preprocessor.classify(file_inputs)
+    group = db.execute(
+        "SELECT profile_name FROM log_groups WHERE id=?", (str(group_id),)
+    ).first()
+    profile_name = group.profile_name if group is not None else "default"
+    preprocessor = LogPreprocessorService(
+        table_name="logs", use_llm=use_llm, profile_name=profile_name
+    )
+    classification = preprocessor.classify(file_inputs)
 
-        pipeline_result = _parse_and_merge(
-            file_inputs=file_inputs, classification=classification
-        )
+    pipeline_result = _parse_and_merge(
+        file_inputs=file_inputs, classification=classification
+    )
 
-        if persist:
-            _persist_artifacts(
-                db=db,
-                megabase_db=megabase_db,
-                group_id=group_id,
-                result=pipeline_result,
-            )
+    if persist:
+        _persist_artifacts(db=db, group_id=group_id, result=pipeline_result)
 
-        return pipeline_result
-    finally:
-        megabase_db.close()
-        db.close()
+    return pipeline_result
 
 
 def run_parse_job(
@@ -203,29 +176,26 @@ def run_parse_job(
     file_inputs_json: str | None = None,
     file_ids_json: str | None = None,
 ) -> None:
-    db = SessionLocal()
-    megabase_db = MegabaseSessionLocal()
-
+    db = connect()
+    process_id = str(process_id)
     try:
-        init_megabase(megabase_db)
         register_pipelines()
 
-        process = (
-            db.query(LogProcess)
-            .filter_by(id=_uuid_or_raw(process_id), group_id=_uuid_or_raw(group_id))
-            .first()
-        )
-        if process is None:
+        # Claim the queued process, so it runs once even if it is enqueued twice.
+        claimed = db.execute(
+            f"""UPDATE log_processes SET status='processing', error=NULL, updated_at={NOW}
+            WHERE id=? AND group_id=? AND status='queued' RETURNING id""",
+            (process_id, str(group_id)),
+        ).first()
+        if claimed is None:
             logger.error(
-                "run_parse_job: process %s not found for group %s", process_id, group_id
+                "run_parse_job: no queued process %s for group %s", process_id, group_id
             )
             return
 
-        process.status = "processing"
-        process.error = None
-        db.commit()
-
-        group = db.query(LogGroup).filter_by(id=_uuid_or_raw(group_id)).first()
+        group = db.execute(
+            "SELECT profile_name FROM log_groups WHERE id=?", (str(group_id),)
+        ).first()
         profile_name = group.profile_name if group is not None else "default"
 
         file_inputs = _resolve_file_inputs(
@@ -235,15 +205,17 @@ def run_parse_job(
             file_ids_json=file_ids_json,
         )
         if not file_inputs:
-            _fail(db, process, "No file inputs available to parse.")
+            _fail(db, process_id, "No file inputs available to parse.")
             return
 
         preprocessor = LogPreprocessorService(
             table_name="logs", use_llm=True, profile_name=profile_name
         )
         classification = preprocessor.classify(file_inputs)
-        process.classification = classification.model_dump_json()
-        db.commit()
+        db.execute(
+            f"UPDATE log_processes SET classification=?, updated_at={NOW} WHERE id=?",
+            (classification.model_dump_json(), process_id),
+        )
 
         pipeline_result = _parse_and_merge(
             file_inputs=file_inputs, classification=classification
@@ -251,35 +223,30 @@ def run_parse_job(
         if not pipeline_result.table_definitions:
             _fail(
                 db,
-                process,
+                process_id,
                 "; ".join(pipeline_result.warnings) or "No tables were produced.",
             )
             return
 
-        _persist_artifacts(
-            db=db, megabase_db=megabase_db, group_id=group_id, result=pipeline_result
-        )
-
         safe_result = _make_json_safe_pipeline_result(pipeline_result)
-        process.result = json.dumps(safe_result, ensure_ascii=True, default=str)
-        process.status = "completed"
-        process.error = None
-        db.commit()
+        _persist_artifacts(
+            db=db,
+            group_id=group_id,
+            result=pipeline_result,
+            process_id=process_id,
+            process_result=json.dumps(safe_result, ensure_ascii=True, default=str),
+        )
         logger.info("run_parse_job: process=%s completed", process_id)
     except Exception as error:
         logger.exception("run_parse_job: unhandled error for process %s", process_id)
-        process = db.query(LogProcess).filter_by(id=_uuid_or_raw(process_id)).first()
-        _fail(db, process, str(error))
-    finally:
-        megabase_db.close()
-        db.close()
+        _fail(db, process_id, str(error))
 
 
 # ── File input resolution ────────────────────────────────────────────────
 
 
 def _resolve_file_inputs(
-    db: Session,
+    db: Database,
     group_id: str,
     file_inputs_json: str | None,
     file_ids_json: str | None,
@@ -293,14 +260,18 @@ def _resolve_file_inputs(
         parsed_ids = json.loads(file_ids_json)
         file_id_filter = {str(value) for value in parsed_ids}
 
-    file_rows = db.query(LogFile).filter_by(group_id=_uuid_or_raw(group_id)).all()
+    file_rows = db.execute(
+        """SELECT log_files.id, log_files.asset_id, assets.name FROM log_files
+        LEFT JOIN assets ON assets.id = log_files.asset_id
+        WHERE log_files.group_id=? ORDER BY log_files.created_at, log_files.rowid""",
+        (str(group_id),),
+    ).all()
     if file_id_filter:
         file_rows = [row for row in file_rows if str(row.id) in file_id_filter]
 
     file_inputs: list[FileInput] = []
     for file_row in file_rows:
-        asset = db.query(Asset).filter_by(id=file_row.asset_id).first()
-        if asset is None:
+        if file_row.name is None:
             logger.warning(
                 "Skipping log_file %s because linked asset is missing.", file_row.id
             )
@@ -310,11 +281,11 @@ def _resolve_file_inputs(
         if raw_bytes is None:
             logger.warning(
                 "Skipping file %s because storage payload could not be downloaded.",
-                asset.name,
+                file_row.name,
             )
             continue
 
-        decoded_members = _decode_payload(asset.name, raw_bytes)
+        decoded_members = _decode_payload(file_row.name, raw_bytes)
         for member_input in decoded_members:
             member_input.file_id = str(file_row.id)
             file_inputs.append(member_input)
@@ -759,6 +730,43 @@ def _make_json_safe_pipeline_result(result: ParserPipelineResult) -> dict[str, A
     return data
 
 
+def _distinct_columns(
+    definition: TableDefinition, rows: list[dict[str, Any]]
+) -> tuple[TableDefinition, list[dict[str, Any]]]:
+    """Rename columns that differ only in case, such as `timestamp` and `Timestamp`.
+
+    SQLite matches column names case-insensitively, so they would collide in one table. The megabase adds an `id`
+    key column, so other spellings of `id` are renamed too.
+    """
+    seen = {"id"}
+    renames: dict[str, str] = {}
+    columns = []
+    for column in definition.columns:
+        if column.name == "id":
+            columns.append(column)
+            continue
+        name, suffix = column.name, 2
+        while name.lower() in seen:
+            name, suffix = f"{column.name}_{suffix}", suffix + 1
+        seen.add(name.lower())
+        if name != column.name:
+            renames[column.name] = name
+            column = column.model_copy(update={"name": name})
+        columns.append(column)
+    if not renames:
+        return definition, rows
+    definition = definition.model_copy(
+        update={
+            "columns": columns,
+            "ddl": build_ddl(definition.table_name, columns),
+        }
+    )
+    rows = [
+        {renames.get(key, key): value for key, value in row.items()} for row in rows
+    ]
+    return definition, rows
+
+
 def _parse_and_merge(
     file_inputs: list[FileInput],
     classification: ClassificationResult,
@@ -801,7 +809,13 @@ def _parse_and_merge(
         without overwriting tables from previous members.
         """
 
-        merged_table_definitions.extend(result.table_definitions)
+        for definition in result.table_definitions:
+            definition, rows = _distinct_columns(
+                definition, result.records.get(definition.table_name, [])
+            )
+            merged_table_definitions.append(definition)
+            if definition.table_name in result.records:
+                result.records[definition.table_name] = rows
         for table_name, rows in result.records.items():
             merged_records.setdefault(table_name, []).extend(rows)
         merged_warnings.extend(result.warnings)
@@ -1005,27 +1019,58 @@ def _parse_and_merge(
 
 
 def _persist_artifacts(
-    db: Session,
-    megabase_db: Session,
+    db: Database,
     group_id: str,
     result: ParserPipelineResult,
+    process_id: str | None = None,
+    process_result: str | None = None,
 ) -> None:
-    for table_definition in result.table_definitions:
-        rows = result.records.get(table_definition.table_name, [])
-        if not rows:
+    """Write each table to the megabase, then record the tables and the finished process in one batch.
+
+    The batch is guarded on the process still running, so a file deleted mid-parse leaves no orphaned tables.
+    """
+    tables = megabase()
+    created: list[str] = []
+    try:
+        for table_definition in result.table_definitions:
+            rows = result.records.get(table_definition.table_name, [])
+            if not rows:
+                logger.debug(
+                    "Skipping empty table=%s (0 rows)", table_definition.table_name
+                )
+                continue
+            _ensure_megabase_table(tables, table_definition)
+            created.append(table_definition.table_name)
+            inserted = _insert_rows(tables, table_definition, rows)
             logger.debug(
-                "Skipping empty table=%s (0 rows)", table_definition.table_name
+                "Persisted table=%s rows=%d", table_definition.table_name, inserted
             )
-            continue
-        _ensure_megabase_table(megabase_db, table_definition)
-        inserted = _insert_rows(megabase_db, table_definition, rows)
-        logger.debug(
-            "Persisted table=%s rows=%d", table_definition.table_name, inserted
-        )
-        _sync_log_table(db=db, group_id=group_id, table_definition=table_definition)
+
+        with db.batch() as batch:
+            if process_id is not None:
+                batch.guard(
+                    "EXISTS (SELECT 1 FROM log_processes WHERE id=? AND status='processing')",
+                    (process_id,),
+                )
+            for table_definition in result.table_definitions:
+                if table_definition.table_name in created:
+                    _sync_log_table(batch, group_id, table_definition)
+            if process_id is not None:
+                batch.execute(
+                    f"""UPDATE log_processes SET result=?, status='completed', error=NULL, updated_at={NOW}
+                    WHERE id=?""",
+                    (process_result, process_id),
+                )
+    except Exception:
+        for table_name in created:
+            try:
+                megabase_drop_table(tables, table_name)
+            except Exception:
+                logger.exception("Could not drop unrecorded table %s", table_name)
+        raise
 
 
-def _ensure_megabase_table(megabase_db: Session, table_definition: Any) -> None:
+def _ensure_megabase_table(megabase_db: Database, table_definition: Any) -> None:
     schema = {
         "columns": [
             {
@@ -1047,7 +1092,7 @@ def _ensure_megabase_table(megabase_db: Session, table_definition: Any) -> None:
 
 
 def _insert_rows(
-    megabase_db: Session,
+    megabase_db: Database,
     table_definition: Any,
     rows: list[dict[str, Any]],
 ) -> int:
@@ -1057,7 +1102,7 @@ def _insert_rows(
         for column in table_definition.columns
         if column.sql_type.upper() in {"TIMESTAMP", "DATETIME", "TIMESTAMPTZ"}
     }
-    inserted = 0
+    payloads = []
     for row in rows:
         payload = {}
         for key, value in row.items():
@@ -1067,9 +1112,10 @@ def _insert_rows(
                 payload[key] = _normalize_timestamp_value(value)
             else:
                 payload[key] = _normalize_value(value)
-        megabase_insert_record(megabase_db, table_definition.table_name, payload)
-        inserted += 1
-    return inserted
+        payloads.append(payload)
+    return len(
+        megabase_insert_records(megabase_db, table_definition.table_name, payloads)
+    )
 
 
 def _normalize_value(value: Any) -> Any:
@@ -1080,7 +1126,7 @@ def _normalize_value(value: Any) -> Any:
 
 
 def _normalize_timestamp_value(value: Any) -> Any:
-    """Convert a timestamp value to a timezone-aware datetime for Postgres."""
+    """Convert a timestamp value to a timezone-aware datetime, stored as ISO 8601 text."""
     from parsers.normalization import parse_timestamp
 
     if value is None or value == "":
@@ -1116,7 +1162,7 @@ def _sql_to_megabase_type(sql_type: str) -> str:
     return "text"
 
 
-def _sync_log_table(db: Session, group_id: str, table_definition: Any) -> None:
+def _sync_log_table(batch: Batch, group_id: str, table_definition: Any) -> None:
     schema_json = json.dumps(
         [
             {
@@ -1130,45 +1176,32 @@ def _sync_log_table(db: Session, group_id: str, table_definition: Any) -> None:
         ],
         ensure_ascii=True,
     )
-
-    table_uuid = uuid.UUID(table_definition.table_name)
-    existing = db.query(LogTable).filter_by(table=table_definition.table_name).first()
-    if existing:
-        existing.name = table_definition.display_name
-        existing.table = table_definition.table_name
-        existing.schema = schema_json
-    else:
-        db.add(
-            LogTable(
-                id=table_uuid,
-                group_id=_uuid_or_raw(group_id),
-                name=table_definition.display_name,
-                table=table_definition.table_name,
-                schema=schema_json,
-            )
-        )
-
-    db.commit()
+    batch.execute(
+        """INSERT INTO log_tables (id,group_id,name,"table",schema) VALUES (?,?,?,?,?)
+        ON CONFLICT ("table") DO UPDATE SET name=excluded.name, schema=excluded.schema""",
+        (
+            str(uuid.UUID(table_definition.table_name)),
+            str(group_id),
+            table_definition.display_name,
+            table_definition.table_name,
+            schema_json,
+        ),
+    )
 
 
-def _uuid_or_raw(value: str) -> Any:
-    try:
-        return uuid.UUID(str(value))
-    except ValueError:
-        return value
-
-
-def _fail(db: Session, process: LogProcess | None, message: str) -> None:
-    if process is None:
+def _fail(
+    db: Database, process_id: str | None, message: str, group_id: str | None = None
+) -> None:
+    if process_id is None:
         return
     try:
-        process.status = "failed"
-        process.error = message
-        db.commit()
-    except Exception:
-        logger.exception(
-            "Could not persist failure for process %s", getattr(process, "id", "?")
+        db.execute(
+            f"""UPDATE log_processes SET status='failed', error=?, updated_at={NOW}
+            WHERE id=? AND (? IS NULL OR group_id=?)""",
+            (message, str(process_id), group_id, group_id),
         )
+    except DataError:
+        logger.exception("Could not persist failure for process %s", process_id)
 
 
 def get_pipeline_stats() -> dict[str, Any]:

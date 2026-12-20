@@ -11,13 +11,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWTError
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import delete
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from environment import SECRET_KEY
-from lib.database import get_database
-from lib.models import RevokedRefreshToken, User
+from lib.database import NOW, Database, Row, get_database, is_unique_violation
 
 ACCESS_TOKEN_EXPIRES_MINUTES = 30
 REFRESH_TOKEN_EXPIRES_DAYS = 7
@@ -128,7 +124,7 @@ def _revocation_hash(token: str, payload: dict[str, object]) -> str:
 
 
 def decode_token_payload(
-    token: str, expected_type: str, database: Session | None = None
+    token: str, expected_type: str, database: Database | None = None
 ):
     try:
         payload = jwt.decode(
@@ -157,7 +153,10 @@ def decode_token_payload(
                 "A database session is required to validate refresh tokens."
             )
         token_hash = _revocation_hash(token, payload)
-        if database.get(RevokedRefreshToken, token_hash) is not None:
+        revoked = database.execute(
+            "SELECT 1 FROM revoked_refresh_tokens WHERE token_hash=?", (token_hash,)
+        ).first()
+        if revoked is not None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Refresh token has been revoked.",
@@ -166,13 +165,14 @@ def decode_token_payload(
     return payload
 
 
-def decode_token(token: str, expected_type: str, database: Session | None = None):
+def decode_token(token: str, expected_type: str, database: Database | None = None):
     payload = decode_token_payload(token, expected_type, database)
     subject = str(payload.get("sub") or "")
     return subject
 
 
-def _record_revocation(token: str, payload: dict, database: Session) -> bool:
+def _record_revocation(token: str, payload: dict, database: Database) -> bool:
+    """Revoke a refresh token once; returns False when it was already revoked or has expired."""
     expires_at = None
     if payload.get("exp") is not None:
         try:
@@ -181,30 +181,26 @@ def _record_revocation(token: str, payload: dict, database: Session) -> bool:
             # Preserve revocation for a legacy token with an unrepresentable expiry.
             pass
 
-    try:
-        database.execute(
-            delete(RevokedRefreshToken).where(
-                RevokedRefreshToken.expires_at <= datetime.now(UTC)
-            )
-        )
-        database.add(
-            RevokedRefreshToken(
-                token_hash=_revocation_hash(token, payload),
-                expires_at=expires_at,
-            )
-        )
-        database.flush()
-        if expires_at is not None and expires_at <= datetime.now(UTC):
-            database.rollback()
-            return False
-        database.commit()
-    except IntegrityError:
-        database.rollback()
+    if expires_at is not None and expires_at <= datetime.now(UTC):
         return False
-    return expires_at is None or expires_at > datetime.now(UTC)
+    try:
+        # The insert fails on an existing hash, so concurrent redemptions consume a token only once.
+        with database.batch() as batch:
+            batch.execute(
+                f"DELETE FROM revoked_refresh_tokens WHERE expires_at <= {NOW}"
+            )
+            batch.execute(
+                "INSERT INTO revoked_refresh_tokens (token_hash, expires_at) VALUES (?,?)",
+                (_revocation_hash(token, payload), expires_at),
+            )
+    except Exception as error:
+        if is_unique_violation(error):
+            return False
+        raise
+    return True
 
 
-def revoke_refresh_token(token: str, database: Session) -> bool:
+def revoke_refresh_token(token: str, database: Database) -> bool:
     try:
         payload = decode_token_payload(
             token, expected_type="refresh", database=database
@@ -218,16 +214,16 @@ def _normalize_email(email: str):
     return email.strip().lower()
 
 
-def _uuid_or_raw(value: str):
-    try:
-        return uuid.UUID(str(value))
-    except ValueError:
-        return value
+def _find_user(database: Database, column: str, value: str) -> Row | None:
+    return database.execute(
+        f"SELECT id, email, password, created_at FROM users WHERE {column}=?",
+        (value,),
+    ).first()
 
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    database: Session = Depends(get_database),
+    database: Database = Depends(get_database),
 ):
     if credentials is None or not credentials.credentials:
         raise HTTPException(
@@ -236,7 +232,7 @@ def get_current_user(
         )
 
     user_id = decode_token(credentials.credentials, expected_type="access")
-    user = database.query(User).filter(User.id == _uuid_or_raw(user_id)).first()
+    user = _find_user(database, "id", user_id.lower())
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found."
@@ -248,7 +244,7 @@ def get_current_user(
 @router.post(
     "/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED
 )
-def register(payload: RegisterRequest, database: Session = Depends(get_database)):
+def register(payload: RegisterRequest, database: Database = Depends(get_database)):
     normalized_email = _normalize_email(payload.email)
     if not normalized_email:
         raise HTTPException(
@@ -266,30 +262,31 @@ def register(payload: RegisterRequest, database: Session = Depends(get_database)
             detail=f"Password must be at most {MAX_BCRYPT_PASSWORD_BYTES} bytes.",
         )
 
-    existing_user = database.query(User).filter(User.email == normalized_email).first()
-    if existing_user is not None:
+    if _find_user(database, "email", normalized_email) is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Email is already registered."
         )
 
     try:
-        user = User(email=normalized_email, password=hash_password(payload.password))
-        database.add(user)
-        database.commit()
-    except IntegrityError as error:
-        database.rollback()
+        user = database.execute(
+            "INSERT INTO users (id, email, password) VALUES (?,?,?) RETURNING *",
+            (str(uuid.uuid4()), normalized_email, hash_password(payload.password)),
+        ).first()
+    except Exception as error:
+        if not is_unique_violation(error):
+            raise
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Email is already registered."
         ) from error
-    database.refresh(user)
+    assert user is not None
 
     return UserResponse(id=str(user.id), email=user.email, created_at=user.created_at)
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, database: Session = Depends(get_database)):
+def login(payload: LoginRequest, database: Database = Depends(get_database)):
     normalized_email = _normalize_email(payload.email)
-    user = database.query(User).filter(User.email == normalized_email).first()
+    user = _find_user(database, "email", normalized_email)
     if user is None or not verify_password(payload.password, user.password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials."
@@ -303,12 +300,12 @@ def login(payload: LoginRequest, database: Session = Depends(get_database)):
 
 
 @router.post("/refresh", response_model=TokenResponse)
-def refresh(payload: RefreshRequest, database: Session = Depends(get_database)):
+def refresh(payload: RefreshRequest, database: Database = Depends(get_database)):
     token_payload = decode_token_payload(
         payload.refresh_token, expected_type="refresh", database=database
     )
     user_id = str(token_payload["sub"])
-    user = database.query(User).filter(User.id == _uuid_or_raw(user_id)).first()
+    user = _find_user(database, "id", user_id.lower())
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found."
@@ -328,7 +325,7 @@ def refresh(payload: RefreshRequest, database: Session = Depends(get_database)):
 
 @router.post("/logout", response_model=MessageResponse)
 def logout(
-    payload: LogoutRequest | None = None, database: Session = Depends(get_database)
+    payload: LogoutRequest | None = None, database: Database = Depends(get_database)
 ):
     if payload is not None and payload.refresh_token:
         revoke_refresh_token(payload.refresh_token, database)
@@ -336,7 +333,7 @@ def logout(
 
 
 @router.get("/me", response_model=UserResponse)
-def me(current_user: User = Depends(get_current_user)):
+def me(current_user: Row = Depends(get_current_user)):
     return UserResponse(
         id=str(current_user.id),
         email=current_user.email,

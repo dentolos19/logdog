@@ -1,77 +1,41 @@
+"""The parsed tables, one SQLite table each, in the `megabase` D1 database (decision 0004).
+
+Each parsed table is created at runtime from its column schema and recorded in the `tables` registry. Values are
+stored as SQLite understands them: timestamps as UTC ISO 8601 text with milliseconds, booleans as `0` and `1`, JSON
+as text, and bytes as hex text.
+"""
+
 import json
 import secrets
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import (
-    JSON,
-    BigInteger,
-    Boolean,
-    Column,
-    DateTime,
-    Float,
-    Integer,
-    LargeBinary,
-    String,
-    Table,
-    Text,
-    delete,
-    select,
-)
-from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
-
-from environment import MEGABASE_URL
-from lib.megabase_models import metadata
-from lib.megabase_models import registry_table as _registry_table
+from lib.database import Database
 from parsers.normalization import sanitize_db_value
 
-TYPE_MAP = {
-    "uuid": UUID(as_uuid=True),
-    "string": String(),
-    "text": Text(),
-    "integer": Integer(),
-    "bigint": BigInteger(),
-    "float": Float(),
-    "boolean": Boolean(),
-    "datetime": DateTime(timezone=True),
-    "json": JSON(),
-    "bytea": LargeBinary(),
+TYPES = {
+    "uuid": "TEXT",
+    "string": "TEXT",
+    "text": "TEXT",
+    "integer": "INTEGER",
+    "bigint": "INTEGER",
+    "float": "REAL",
+    "boolean": "INTEGER",
+    "datetime": "TEXT",
+    "json": "TEXT",
+    "bytea": "TEXT",
 }
 
-_registry_locked = False
+
+def quote(identifier: str) -> str:
+    if not identifier or "\x00" in identifier:
+        raise ValueError("Invalid identifier.")
+    return '"' + identifier.replace('"', '""') + '"'
 
 
-def _get_engine() -> Engine:
-    database_url = MEGABASE_URL.get_secret_value()
-    if database_url.startswith("sqlite"):
-        return __import__("sqlalchemy").create_engine(
-            database_url,
-            pool_pre_ping=True,
-            poolclass=StaticPool,
-            connect_args={"check_same_thread": False},
-        )
-
-    return __import__("sqlalchemy").create_engine(
-        database_url,
-        pool_pre_ping=True,
-        pool_recycle=1800,
-        connect_args={
-            "keepalives": 1,
-            "keepalives_idle": 30,
-            "keepalives_interval": 10,
-            "keepalives_count": 5,
-        },
-    )
-
-
-_engine = _get_engine()
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=_engine)
-
-
-def _uuid7() -> uuid.UUID:
+def uuid7() -> str:
+    """A UUIDv7 string, time-ordered, for record IDs."""
     timestamp_ms = int(datetime.now(tz=UTC).timestamp() * 1000) & ((1 << 48) - 1)
     rand_a = secrets.randbits(12)
     rand_b = secrets.randbits(62)
@@ -85,20 +49,11 @@ def _uuid7() -> uuid.UUID:
     value[8] = 0x80 | (rand_b_bytes[0] & 0x3F)
     value[9:16] = rand_b_bytes[1:8]
 
-    return uuid.UUID(bytes=bytes(value))
-
-
-def _uuid7_str() -> str:
-    """Return a UUIDv7 string for use as a text ID."""
-    return str(_uuid7())
+    return str(uuid.UUID(bytes=bytes(value)))
 
 
 def _normalize_record_id(value: object) -> str | None:
-    """Normalize a record id to a string.
-
-    Accepts any non-empty string or UUID value as a valid id.
-    Returns ``None`` for missing/empty values.
-    """
+    """Any non-empty string or UUID is a valid record ID; missing and empty values get a new one."""
     if value is None:
         return None
     if isinstance(value, str):
@@ -107,188 +62,138 @@ def _normalize_record_id(value: object) -> str | None:
     return str(value)
 
 
-def _parse_column(col_def: dict) -> Column:
-    col_type = col_def.get("type", "string")
-    col_name = col_def["name"]
-
-    sqla_type = TYPE_MAP.get(col_type)
-    if not sqla_type:
-        raise ValueError(f"Unknown column type: {col_type}")
-
-    kwargs = {}
-    if "nullable" in col_def:
-        kwargs["nullable"] = col_def["nullable"]
-    if "default" in col_def:
-        kwargs["default"] = col_def["default"]
-
-    if col_name == "id":
-        return Column(
-            col_name,
-            Text(),
-            primary_key=True,
-            nullable=False,
-            index=True,
-            default=_uuid7_str,
-        )
-
-    if col_def.get("primary_key"):
-        return Column(
-            col_name,
-            UUID(as_uuid=True) if col_type == "uuid" else sqla_type,
-            primary_key=True,
-            nullable=False,
-            index=True,
-            default=_uuid7,
-        )
-
-    return Column(col_name, sqla_type, **kwargs)
-
-
-def _ensure_schema_id_column(schema: dict) -> dict:
-    columns = list(schema.get("columns", []))
-    id_column = next((column for column in columns if column.get("name") == "id"), None)
-    normalized_id = {
+def _ensure_id_column(schema: dict) -> dict:
+    columns = [
+        column for column in schema.get("columns", []) if column.get("name") != "id"
+    ]
+    existing = next(
+        (column for column in schema.get("columns", []) if column.get("name") == "id"),
+        {},
+    )
+    identifier = {
+        **existing,
         "name": "id",
         "type": "text",
         "primary_key": True,
         "nullable": False,
         "index": True,
-        "description": "Primary identifier.",
+        "description": existing.get("description") or "Primary identifier.",
     }
-
-    if id_column is None:
-        columns.insert(0, normalized_id)
-    else:
-        id_column.update(normalized_id)
-        columns = [
-            id_column if column.get("name") == "id" else column for column in columns
-        ]
-
-    normalized_schema = dict(schema)
-    normalized_schema["columns"] = columns
-    return normalized_schema
+    return {**schema, "columns": [identifier, *columns]}
 
 
-def _table_from_schema(table_name: str, schema: dict) -> Table:
-    normalized_schema = _ensure_schema_id_column(schema)
-    columns = [_parse_column(col) for col in normalized_schema.get("columns", [])]
-    return Table(table_name, metadata, *columns)
+def _column_sql(column: dict) -> str:
+    name = column["name"]
+    if name == "id":
+        return f"{quote(name)} TEXT PRIMARY KEY NOT NULL"
+    column_type = column.get("type", "string")
+    if column_type not in TYPES:
+        raise ValueError(f"Unknown column type: {column_type}")
+    parts = [quote(name), TYPES[column_type]]
+    if column.get("nullable") is False:
+        parts.append("NOT NULL")
+    return " ".join(parts)
 
 
-def create_table(session: Session, table_name: str, schema: dict) -> Table:
-    if table_name in metadata.tables:
-        raise ValueError(f"Table '{table_name}' already exists in metadata")
-
-    schema = _ensure_schema_id_column(schema)
-    table = _table_from_schema(table_name, schema)
-    table.create(bind=_engine, checkfirst=False)
-
-    existing = session.execute(
-        select(_registry_table).where(_registry_table.c.table_name == table_name)
-    ).first()
-
-    if not existing:
-        session.execute(
-            _registry_table.insert().values(
-                table_name=table_name,
-                schema_json=json.dumps(schema),
-            )
+def create_table(db: Database, table_name: str, schema: dict) -> dict:
+    """Create a parsed table and record its schema; raise `ValueError` if it already exists."""
+    schema = _ensure_id_column(schema)
+    if (
+        db.execute("SELECT 1 FROM tables WHERE table_name=?", (table_name,)).first()
+        is not None
+    ):
+        raise ValueError(f"Table '{table_name}' already exists")
+    columns = ", ".join(_column_sql(column) for column in schema["columns"])
+    with db.batch() as batch:
+        batch.execute(f"CREATE TABLE IF NOT EXISTS {quote(table_name)} ({columns})")
+        batch.execute(
+            "INSERT INTO tables (table_name, schema_json) VALUES (?,?)",
+            (table_name, json.dumps(schema)),
         )
-        session.commit()
-
-    return table
+    return schema
 
 
-def drop_table(session: Session, table_name: str) -> bool:
-    if table_name not in metadata.tables:
-        table = Table(table_name, metadata)
-        table.drop(bind=_engine, checkfirst=True)
-    else:
-        table = metadata.tables[table_name]
-        table.drop(bind=_engine, checkfirst=True)
-        metadata.remove(table)
-
-    session.execute(
-        delete(_registry_table).where(_registry_table.c.table_name == table_name)
-    )
-    session.commit()
+def drop_table(db: Database, table_name: str) -> bool:
+    with db.batch() as batch:
+        batch.execute(f"DROP TABLE IF EXISTS {quote(table_name)}")
+        batch.execute("DELETE FROM tables WHERE table_name=?", (table_name,))
     return True
 
 
-def describe_table(session: Session, table_name: str) -> dict:
-    result = session.execute(
-        select(_registry_table).where(_registry_table.c.table_name == table_name)
+def describe_table(db: Database, table_name: str) -> dict:
+    row = db.execute(
+        "SELECT schema_json FROM tables WHERE table_name=?", (table_name,)
     ).first()
-
-    if not result:
+    if row is None:
         raise ValueError(f"Table '{table_name}' not found in registry")
-
-    return json.loads(result.schema_json)
-
-
-def _load_registry(session: Session):
-    global _registry_locked
-    if _registry_locked:
-        return
-
-    _registry_locked = True
-    try:
-        result = session.execute(select(_registry_table))
-        for row in result.fetchall():
-            schema = json.loads(row.schema_json)
-            table_name = row.table_name
-            if table_name not in metadata.tables:
-                table = _table_from_schema(table_name, schema)
-                metadata._add_table(table_name, None, table)
-    finally:
-        _registry_locked = False
+    return json.loads(row["schema_json"])
 
 
-def insert_record(session: Session, table_name: str, data: dict) -> str:
-    if table_name not in metadata.tables:
-        raise ValueError(
-            f"Table '{table_name}' not found. Create it first with create_table()."
+def _value(value: Any) -> Any:
+    value = sanitize_db_value(value)
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, dict | list):
+        return json.dumps(value, ensure_ascii=True, default=str)
+    if isinstance(value, bytes):
+        return value.hex()
+    return value
+
+
+def insert_records(db: Database, table_name: str, records: list[dict]) -> list[str]:
+    """Insert rows in as few statements as D1's size limit allows; returns their IDs."""
+    schema = describe_table(db, table_name)
+    names = [column["name"] for column in schema["columns"]]
+    rows = []
+    for record in records:
+        row = {name: _value(record[name]) for name in names if name in record}
+        row["id"] = _normalize_record_id(record.get("id")) or uuid7()
+        rows.append(row)
+    if not rows:
+        return []
+    columns = ", ".join(quote(name) for name in names)
+    values = ", ".join(f"value->>{_json_path(name)}" for name in names)
+    with db.batch() as batch:
+        batch.insert_json(
+            f"INSERT INTO {quote(table_name)} ({columns}) SELECT {values} FROM json_each(?)",
+            rows,
         )
-
-    table = metadata.tables[table_name]
-    data = sanitize_db_value(data)
-
-    if "id" in table.c:
-        normalized_id = _normalize_record_id(data.get("id"))
-        if normalized_id is None:
-            data["id"] = _uuid7_str()
-        else:
-            data["id"] = normalized_id
-
-    session.execute(table.insert().values(**data))
-    session.commit()
-
-    return str(data["id"])
+    return [row["id"] for row in rows]
 
 
-def query_records(
-    session: Session,
-    table_name: str,
-    filters: dict | None = None,
-    limit: int = 100,
-    offset: int = 0,
-) -> list[dict]:
-    if table_name not in metadata.tables:
+def _json_path(name: str) -> str:
+    # A right operand that does not start with `$` is an object key, read exactly whatever its characters.
+    if name.startswith("$"):
+        raise ValueError(f"Unsupported column name: {name}")
+    return "'" + name.replace("'", "''") + "'"
+
+
+def insert_record(db: Database, table_name: str, data: dict) -> str:
+    return insert_records(db, table_name, [data])[0]
+
+
+def query_records(db: Database, table_name: str, limit: int = 100, offset: int = 0):
+    if (
+        db.execute("SELECT 1 FROM tables WHERE table_name=?", (table_name,)).first()
+        is None
+    ):
         raise ValueError(f"Table '{table_name}' not found")
-
-    table = metadata.tables[table_name]
-    stmt = select(table)
-
-    if filters:
-        for key, value in filters.items():
-            if hasattr(table.c, key):
-                stmt = stmt.where(table.c[key] == value)
-
-    stmt = stmt.limit(limit).offset(offset)
-    results = session.execute(stmt).fetchall()
-
-    return [dict(row._mapping) for row in results]
+    return [
+        dict(row)
+        for row in db.execute(
+            f"SELECT * FROM {quote(table_name)} LIMIT ? OFFSET ?", (limit, offset)
+        )
+    ]
 
 
-def init_megabase(session: Session):
-    _load_registry(session)
+def sample_rows(db: Database, table_name: str, limit: int) -> list[dict]:
+    return [
+        dict(row)
+        for row in db.execute(f"SELECT * FROM {quote(table_name)} LIMIT ?", (limit,))
+    ]
+
+
+def count_rows(db: Database, table_name: str) -> int:
+    return int(
+        db.execute(f"SELECT count(*) AS n FROM {quote(table_name)}").scalar() or 0
+    )

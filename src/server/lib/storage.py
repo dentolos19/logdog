@@ -1,90 +1,91 @@
+"""Uploaded files in R2, reached through the Worker's data bridge (`/objects/<key>`), with their `assets` rows."""
+
 import hashlib
 import uuid
-from functools import cache
+from urllib.parse import quote
 
-import boto3
-from botocore.config import Config
-from botocore.exceptions import ClientError
-from fastapi import Depends
-from sqlalchemy.orm import Session
+from lib.database import Database, DataError, Row, bridge, data_url
 
-from environment import (
-    AWS_ACCESS_KEY_ID,
-    AWS_ENDPOINT_URL_S3,
-    AWS_REGION,
-    AWS_SECRET_ACCESS_KEY,
-)
-from lib.database import get_database
-from lib.models import Asset
-
-BUCKET = "main"
+# Tests run against `sqlite:` databases, so objects stay in memory there.
+_memory: dict[str, bytes] = {}
 
 
-@cache
-def _get_storage():
-    return boto3.client(
-        "s3",
-        aws_access_key_id=AWS_ACCESS_KEY_ID.get_secret_value(),
-        aws_secret_access_key=AWS_SECRET_ACCESS_KEY.get_secret_value(),
-        endpoint_url=AWS_ENDPOINT_URL_S3.get_secret_value(),
-        region_name=AWS_REGION.get_secret_value(),
-        config=Config(
-            signature_version="s3v4",
-            s3={"addressing_style": "path"},
-            request_checksum_calculation="when_required",
-            response_checksum_validation="when_required",
-        ),
-    )
+class StorageError(DataError):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def _request(method: str, key: str, **kwargs):
+    response = bridge().request(method, f"objects/{quote(key, safe='/')}", **kwargs)
+    if response.status_code == 404 and method in ("GET", "HEAD"):
+        return None
+    if not response.ok:
+        raise StorageError(
+            response.status_code,
+            f"Storage answered HTTP {response.status_code} for {method}",
+        )
+    return response
+
+
+def _local() -> bool:
+    return data_url().startswith("sqlite:")
+
+
+def put_object(key: str, body: bytes, content_type: str) -> None:
+    if _local():
+        _memory[key] = body
+        return
+    _request("PUT", key, data=body, headers={"Content-Type": content_type})
+
+
+def get_object(key: str) -> bytes | None:
+    if _local():
+        return _memory.get(key)
+    response = _request("GET", key)
+    return None if response is None else response.content
+
+
+def delete_object(key: str) -> None:
+    if _local():
+        _memory.pop(key, None)
+        return
+    _request("DELETE", key)
 
 
 def upload_file(
-    file_data: bytes,
-    filename: str,
-    content_type: str,
-    db: Session = Depends(get_database),
-) -> Asset:
-    asset_id = uuid.uuid4()
+    file_data: bytes, filename: str, content_type: str, db: Database
+) -> Row:
+    """Store the bytes under the asset ID, then record the asset."""
+    asset_id = str(uuid.uuid4())
     file_hash = hashlib.sha256(file_data).hexdigest()
-    _get_storage().put_object(
-        Bucket=BUCKET, Key=str(asset_id), Body=file_data, ContentType=content_type
-    )
-
-    asset = Asset(
-        id=asset_id,
-        name=filename,
-        size=len(file_data),
-        type=content_type,
-        hash=file_hash,
-    )
-    db.add(asset)
-    db.commit()
-    db.refresh(asset)
+    put_object(asset_id, file_data, content_type)
+    try:
+        asset = db.execute(
+            "INSERT INTO assets (id,name,size,type,hash) VALUES (?,?,?,?,?) RETURNING *",
+            (asset_id, filename, len(file_data), content_type, file_hash),
+        ).first()
+    except DataError:
+        delete_object(asset_id)
+        raise
+    assert asset is not None
     return asset
 
 
-def download_file(
-    asset_id: uuid.UUID, db: Session = Depends(get_database)
-) -> bytes | None:
-    if db.query(Asset).filter(Asset.id == asset_id).first() is None:
+def download_file(asset_id: str, db: Database) -> bytes | None:
+    if db.execute("SELECT 1 FROM assets WHERE id=?", (str(asset_id),)).first() is None:
         return None
-
-    try:
-        response = _get_storage().get_object(Bucket=BUCKET, Key=str(asset_id))
-        with response["Body"] as body:
-            return body.read()
-    except ClientError as error:
-        if error.response["ResponseMetadata"]["HTTPStatusCode"] == 404:
-            return None
-        raise
+    return get_object(str(asset_id))
 
 
-def delete_file(asset_id: uuid.UUID, db: Session = Depends(get_database)) -> bool:
-    asset = db.query(Asset).filter(Asset.id == asset_id).first()
-    if asset is None:
+def delete_file(asset_id: str, db: Database) -> bool:
+    """Delete an asset no log file still references, and its object."""
+    deleted = db.execute(
+        """DELETE FROM assets WHERE id=?
+        AND NOT EXISTS (SELECT 1 FROM log_files WHERE asset_id=?) RETURNING id""",
+        (str(asset_id), str(asset_id)),
+    ).first()
+    if deleted is None:
         return False
-
-    _get_storage().delete_object(Bucket=BUCKET, Key=str(asset_id))
-
-    db.delete(asset)
-    db.commit()
+    delete_object(str(asset_id))
     return True

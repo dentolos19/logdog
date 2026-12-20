@@ -6,11 +6,8 @@ from collections import Counter
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import func
-from sqlalchemy.orm import Session
 
-from lib.database import get_database
-from lib.models import Asset, LogFile, LogGroup, LogProcess, User
+from lib.database import Database, Row, get_database
 from routes.auth import get_current_user
 
 router = APIRouter(prefix="/stats", tags=["stats"])
@@ -63,19 +60,19 @@ def _count_rows_from_process_result(result: str | None):
 
 @router.get("", response_model=DashboardStatsResponse)
 def get_dashboard_stats(
-    current_user: User = Depends(get_current_user),
-    database: Session = Depends(get_database),
+    current_user: Row = Depends(get_current_user),
+    database: Database = Depends(get_database),
 ):
     log_group_count = (
-        database.query(func.count(LogGroup.id))
-        .filter(LogGroup.user_id == current_user.id)
-        .scalar()
+        database.execute(
+            "SELECT count(*) FROM log_groups WHERE user_id=?", (current_user.id,)
+        ).scalar()
         or 0
     )
     total_files = (
-        database.query(func.count(LogFile.id))
-        .filter(LogFile.user_id == current_user.id)
-        .scalar()
+        database.execute(
+            "SELECT count(*) FROM log_files WHERE user_id=?", (current_user.id,)
+        ).scalar()
         or 0
     )
 
@@ -87,14 +84,14 @@ def get_dashboard_stats(
     confidence_sum = 0.0
     confidence_count = 0
 
-    process_rows = (
-        database.query(LogProcess.status, LogProcess.result)
-        .join(LogGroup, LogProcess.group_id == LogGroup.id)
-        .filter(LogGroup.user_id == current_user.id)
-        .all()
+    process_rows = database.execute(
+        """SELECT log_processes.status, log_processes.result FROM log_processes
+        JOIN log_groups ON log_groups.id = log_processes.group_id
+        WHERE log_groups.user_id=?""",
+        (current_user.id,),
     )
 
-    for status, result in process_rows:
+    for status, result in (row.values() for row in process_rows):
         if status == "queued":
             queued += 1
         elif status == "processing":
@@ -120,14 +117,14 @@ def get_dashboard_stats(
     )
 
     file_format_counts: Counter[str] = Counter()
-    file_assets = (
-        database.query(Asset.name)
-        .join(LogFile, LogFile.asset_id == Asset.id)
-        .join(LogGroup, LogFile.group_id == LogGroup.id)
-        .filter(LogGroup.user_id == current_user.id)
-        .all()
+    file_assets = database.execute(
+        """SELECT assets.name FROM assets
+        JOIN log_files ON log_files.asset_id = assets.id
+        JOIN log_groups ON log_groups.id = log_files.group_id
+        WHERE log_groups.user_id=?""",
+        (current_user.id,),
     )
-    for (name,) in file_assets:
+    for name in (row.name for row in file_assets):
         ext = os.path.splitext(name)[1].lower() or "unknown"
         file_format_counts[ext] += 1
 

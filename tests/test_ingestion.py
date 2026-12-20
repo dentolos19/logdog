@@ -1,8 +1,6 @@
 import gzip
 import io
-import os
 import struct
-import sys
 import tarfile
 import unittest
 import warnings
@@ -14,21 +12,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-os.environ["SECRET_KEY"] = "test-secret-with-at-least-thirty-two-characters"
-for name in ("DATABASE_URL", "MEGABASE_URL"):
-    os.environ[name] = "postgresql+psycopg://test:test@127.0.0.1/test"
-for name in (
-    "OPENROUTER_API_KEY",
-    "AWS_ACCESS_KEY_ID",
-    "AWS_ENDPOINT_URL_S3",
-    "AWS_SECRET_ACCESS_KEY",
-):
-    os.environ[name] = "test"
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "server"))
-
 from fastapi import HTTPException, UploadFile
 
-from lib.models import User
+import fixtures  # noqa: F401
+from lib.database import Row
 from parsers import orchestrator
 from parsers.engine import UniversalAIParser
 from parsers.normalization import parse_timestamp
@@ -195,7 +182,7 @@ class UploadTests(unittest.IsolatedAsyncioTestCase):
             patch.object(logs, "upload_file") as upload,
             self.assertRaises(HTTPException) as raised,
         ):
-            user = User(id=uuid4(), email="test@example.test", password="unused")
+            user = Row(id=str(uuid4()), email="test@example.test", password="unused")
             await logs.upload_log_files(str(group.id), files, user, Mock())
         self.assertEqual(raised.exception.status_code, 413)
         upload.assert_not_called()

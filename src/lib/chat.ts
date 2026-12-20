@@ -594,9 +594,11 @@ function createLogChatServerTools(options: { entryId: string; origin: string; au
 
     return {
       status: "ok" as const,
-      dialect: "SQLAlchemy backend SQL dialect",
+      dialect: "SQLite (Cloudflare D1)",
       notes: [
         "Use double quotes around table and column identifiers.",
+        "Timestamps are ISO 8601 text; use strftime, date, datetime, and julianday for date math.",
+        "JSON values are text; read them with json_extract or the ->> operator.",
         "Use read-only SELECT queries against tables in this log group.",
         "Use standard aggregate, date, numeric, and text functions; avoid custom functions.",
         "Prefer CAST(AVG(...)) over ROUND(...) for compatibility.",

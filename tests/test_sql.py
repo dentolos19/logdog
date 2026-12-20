@@ -1,12 +1,10 @@
 import sqlite3
-import sys
 import unittest
-from pathlib import Path
+from contextlib import closing
 
 from pglast import parse_sql
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "server"))
-
+import fixtures  # noqa: F401
 from lib.sql import QueryValidationError, prepare_query
 
 
@@ -56,7 +54,7 @@ class QueryValidationTests(unittest.TestCase):
                 self.assertTrue(prepared.endswith("AS logdog_result LIMIT 2"))
 
     def test_sqlite_queries_stay_scoped_and_bounded(self):
-        with sqlite3.connect(":memory:") as database:
+        with closing(sqlite3.connect(":memory:")) as database:
             database.execute("CREATE TABLE owned (kind TEXT, value INTEGER)")
             database.executemany(
                 "INSERT INTO owned VALUES (?, ?)", [("a", 1), ("b", 2), ("c", 3)]
@@ -65,6 +63,22 @@ class QueryValidationTests(unittest.TestCase):
                 self.prepare("SELECT kind FROM owned ORDER BY value", "sqlite")
             ).fetchall()
             self.assertEqual(rows, [("a",), ("b",)])
+
+    def test_sqlite_functions_run_on_d1(self):
+        """D1's date, JSON, and aggregate functions pass validation and run as written."""
+        with closing(sqlite3.connect(":memory:")) as database:
+            database.execute("CREATE TABLE owned (kind TEXT, ts TEXT, data TEXT)")
+            database.execute(
+                "INSERT INTO owned VALUES ('a', '2026-12-20T01:02:03.000Z', '{\"n\":1}')"
+            )
+            prepared = self.prepare(
+                """SELECT strftime('%Y', ts) AS year, date(ts) AS day, ifnull(kind, '-') AS kind,
+                json_extract(data, '$.n') AS n, data ->> 'n' AS m, group_concat(kind, ',') AS kinds
+                FROM owned GROUP BY ts, kind, data""",
+                "sqlite",
+            )
+            rows = database.execute(prepared).fetchall()
+            self.assertEqual(rows, [("2026", "2026-12-20", "a", 1, 1, "a")])
 
 
 if __name__ == "__main__":

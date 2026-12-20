@@ -1,0 +1,27 @@
+export type Row = Record<string, unknown>;
+export type Value = string | number | null;
+export type Statement = { sql: string; params: Value[] };
+
+/** One SQLite database, such as D1: statements run one at a time and a batch is atomic. */
+export interface Executor {
+  all(statement: Statement): Promise<{ rows: Row[]; changes: number }>;
+  batch(statements: readonly Statement[]): Promise<{ rows: Row[]; changes: number }[]>;
+}
+
+/** Binds a JSON value as a SQLite parameter; booleans become `0` and `1`. */
+export function bind(value: unknown): Value {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "boolean") return value ? 1 : 0;
+  if (typeof value === "string" || typeof value === "number") return value;
+  throw new Error("Unsupported SQL parameter.");
+}
+
+export function d1Executor(database: D1Database): Executor {
+  const prepare = (statement: Statement) => database.prepare(statement.sql).bind(...statement.params);
+  const result = (value: D1Result<Row>) => ({ rows: value.results ?? [], changes: value.meta.changes ?? 0 });
+  return {
+    all: async (statement) => result(await prepare(statement).all<Row>()),
+    batch: async (statements) =>
+      statements.length ? (await database.batch<Row>(statements.map(prepare))).map(result) : [],
+  };
+}
