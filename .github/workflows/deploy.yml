@@ -1,54 +1,55 @@
-name: Cloudflare Deployment
-run-name: Cloudflare Deployment
+name: Alchemy Deployment
+run-name: Alchemy Deployment
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+permissions:
+  contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref_name }}
+  group: Deploy-${{ github.ref_name }}
   cancel-in-progress: true
-env:
-  CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 jobs:
+  test:
+    name: Quality Gate
+    uses: ./.github/workflows/test.yml
+
   deploy:
-    name: Deploy Worker
+    name: Deploy App
+    needs: test
     environment: Production
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ALCHEMY_PASSWORD: ${{ secrets.ALCHEMY_PASSWORD }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      INFISICAL_IDENTITY_ID: ${{ secrets.INFISICAL_IDENTITY_ID }}
     steps:
       - name: Checkout Source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: latest
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: Setup uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
 
       - name: Setup Just
-        uses: extractions/setup-just@v4
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
 
-      - name: Download Secrets
-        uses: SpicyPizza/create-envfile@v2.0
-        with:
-          directory: src/app
-          envkey_AWS_ACCESS_KEY_ID: ${{ toJSON(secrets.AWS_ACCESS_KEY_ID) }}
-          envkey_AWS_ENDPOINT_URL_S3: ${{ toJSON(vars.AWS_ENDPOINT_URL_S3) }}
-          envkey_AWS_REGION: ${{ toJSON(vars.AWS_REGION) }}
-          envkey_AWS_SECRET_ACCESS_KEY: ${{ toJSON(secrets.AWS_SECRET_ACCESS_KEY) }}
-          envkey_DATABASE_URL: ${{ toJSON(secrets.DATABASE_URL) }}
-          envkey_MEGABASE_URL: ${{ toJSON(secrets.MEGABASE_URL) }}
-          envkey_OPENROUTER_API_KEY: ${{ toJSON(secrets.OPENROUTER_API_KEY) }}
-          envkey_OPENROUTER_MODEL: ${{ toJSON(vars.OPENROUTER_MODEL) }}
-          envkey_OPENROUTER_REFERER: ${{ toJSON(vars.OPENROUTER_REFERER) }}
-          envkey_OPENROUTER_TITLE: ${{ toJSON(vars.OPENROUTER_TITLE) }}
-          envkey_SECRET_KEY: ${{ toJSON(secrets.SECRET_KEY) }}
-
-      - name: Deploy Worker
-        run: just deploy
+      - name: Deploy App
+        run: just deploy --yes

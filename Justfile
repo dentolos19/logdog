@@ -1,33 +1,20 @@
 set dotenv-load
-set dotenv-filename := dotenv_path
+set dotenv-filename := dotenv_file
 set dotenv-override
 
 environment := ""
 dotenv_file := if environment == "" { ".env" } else { ".env." + environment }
-dotenv_path := "src/app/" + dotenv_file
+stage := if environment == "" { "production" } else { environment }
 
 setup: install
-    just environment={{ quote(environment) }} migrate
-    just environment={{ quote(environment) }} decompose
 
 install:
     bun install --frozen-lockfile
     uv sync --frozen
+    bun x tsr generate
 
-start: compose
-    uv run --env-file {{ quote("src/server/" + dotenv_file) }} bun run dev & \
-    uv run --env-file {{ quote("src/server/" + dotenv_file) }} src/server/main.py & \
-    wait
-    just environment={{ quote(environment) }} decompose
-
-compose:
-    if [ "${CI:-false}" != "true" ]; then docker compose up --detach --wait; fi
-
-decompose:
-    if [ "${CI:-false}" != "true" ]; then docker compose down; fi
-
-build:
-    bun run build
+start:
+    bun x alchemy dev
 
 check:
     bun lint --fix && bun fmt && bun check --no-script
@@ -35,19 +22,36 @@ check:
 
 test:
     bun test
-    uv run python -m unittest discover -s tests
+    uv run --locked python -m unittest discover -s tests
 
-migrate: compose
-    if [ "${CI:-false}" != "true" ]; then docker compose exec -T database psql -v ON_ERROR_STOP=1 -U logdog -d postgres -f /docker-entrypoint-initdb.d/init.sql; fi
-    cd src/server && if [ -f {{ quote(dotenv_file) }} ]; then uv run --env-file {{ quote(dotenv_file) }} alembic upgrade head; else uv run alembic upgrade head; fi
+secure:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    status=0
+    docker run --rm \
+        --volume "$(git rev-parse --path-format=absolute --git-common-dir):/repo/.git:ro" \
+        --volume "$PWD/.gitleaksignore:/repo/.gitleaksignore:ro" \
+        --volume "$PWD/.gitleaks.toml:/repo/.gitleaks.toml:ro" \
+        ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --log-opts "--full-history $(git rev-parse HEAD)" \
+        --config /repo/.gitleaks.toml --gitleaks-ignore-path /repo --no-banner --redact --verbose || status=1
+    bun audit --prod --audit-level=high || status=1
+    uvx zizmor@1.33.1 --min-severity high .github || status=1
+    uvx semgrep@1.189.0 scan --metrics off --error --quiet \
+        --config p/typescript --config p/python --config p/security-audit --config p/owasp-top-ten \
+        --exclude .github || status=1
+    exit "$status"
 
-deploy: install build
+plan *args:
+    bun x alchemy plan --stage {{ quote(stage) }} {{ args }}
+
+deploy *args: install
+    bun x alchemy deploy --stage {{ quote(stage) }} {{ args }}
+
+destroy *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    test -f {{ quote(dotenv_path) }}
-    mkdir -p .tmp
-    secrets_file="$(mktemp "$(pwd)/.tmp/deploy-secrets.XXXXXX")"
-    trap 'rm -f "$secrets_file"' EXIT
-    uv run python scripts/deploy-secrets.py {{ quote("src/server/" + dotenv_file) }} {{ quote("src/app/" + dotenv_file) }} > "$secrets_file"
-    CI=true just environment={{ quote(environment) }} migrate
-    bun run deploy --prebuilt --secrets-file "$secrets_file"
+    if [ -z {{ quote(environment) }} ]; then
+        echo "Name the environment to destroy, such as: just environment=production destroy" >&2
+        exit 1
+    fi
+    bun x alchemy destroy --stage {{ quote(stage) }} {{ args }}

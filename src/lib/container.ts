@@ -1,0 +1,48 @@
+import { Container, getContainer } from "@cloudflare/containers";
+import { env, WorkerEntrypoint } from "cloudflare:workers";
+
+import { type BridgeEnv, DATA_HOST, serveBindings } from "#/lib/data-bridge.server";
+
+const PORT = 3001;
+const SECRETS = ["OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENROUTER_REFERER", "OPENROUTER_TITLE", "SECRET_KEY"];
+
+// A narrow environment keeps the Server class out of the `Cloudflare.Env` type it is part of.
+type ServerEnv = BridgeEnv & Record<string, unknown>;
+
+/** The Python API server, one container behind the `SERVER` Durable Object namespace. */
+export class Server extends Container<ServerEnv> {
+  // The container reaches D1 and R2 through `DataBridge`. It is registered here instead of with `outboundByHost`, whose
+  // handlers live in module state that the library's proxy entrypoint cannot see under `alchemy dev`.
+  override async onStart() {
+    const exports = this.ctx.exports as unknown as { DataBridge: (options: { props: object }) => Fetcher };
+    await this.ctx.container?.interceptOutboundHttp(DATA_HOST, exports.DataBridge({ props: {} }));
+  }
+
+  defaultPort = PORT;
+  sleepAfter = "10m";
+  envVars: Record<string, string> = {
+    ...Object.fromEntries(
+      SECRETS.flatMap((key) => (typeof this.env[key] === "string" ? [[key, this.env[key] as string]] : [])),
+    ),
+    LOGDOG_DATA_URL: `http://${DATA_HOST}`,
+  };
+}
+
+/** Serves the container's data requests with this Worker's D1 and R2 bindings (decision 0004). */
+export class DataBridge extends WorkerEntrypoint<BridgeEnv> {
+  override fetch(request: Request) {
+    return serveBindings(request, new URL(request.url).pathname.slice(1), this.env);
+  }
+}
+
+/** Forwards an `/api/*` request to the server container without the `/api` prefix. */
+export async function forward(ctx: { request: Request }) {
+  const request = ctx instanceof Request ? ctx : ctx.request;
+  const url = new URL(request.url, "http://localhost");
+  url.pathname = url.pathname.replace(/^\/api/, "") || "/";
+  // The container's server answers `Expect: 100-continue` with an interim response, which the proxy rejects.
+  const headers = new Headers(request.headers);
+  headers.delete("expect");
+  const instance = getContainer(env.SERVER as DurableObjectNamespace<Server>, "singleton");
+  return await instance.fetch(new Request(url.toString(), { method: request.method, headers, body: request.body }));
+}

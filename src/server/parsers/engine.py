@@ -5,6 +5,9 @@ import io
 import json
 import logging
 import re
+
+# ElementTree never resolves external entities, and Python 3.13 bundles an expat that limits entity expansion.
+# nosemgrep: python.lang.security.use-defused-xml.use-defused-xml
 import xml.etree.ElementTree as ET
 from typing import Any, ClassVar
 

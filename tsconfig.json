@@ -1,5 +1,5 @@
 {
-  "include": ["src", "tests", "*.config.ts", ".cloudflare/types"],
+  "include": ["src", "tests", "*.config.ts", "alchemy.run.ts"],
   "compilerOptions": {
     "target": "es2022",
     "module": "esnext",
@@ -9,7 +9,7 @@
     "paths": {
       "#/*": ["./src/*"]
     },
-    "types": ["bun", "vite/client"],
+    "types": ["bun", "vite/client", "@cloudflare/workers-types"],
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,

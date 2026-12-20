@@ -2,8 +2,10 @@
 *.egg-info/
 *.tsbuildinfo
 .DS_Store
+.alchemy/
 .cloudflare/
 .env*
+.idea/
 .mypy_cache/
 .playwright-cli/
 .pytest_cache/
@@ -11,10 +13,11 @@
 .tanstack/
 .tmp/
 .venv/
+.vs/
 .wrangler/
 /.git/
+/src/routeTree.gen.ts
 Desktop.ini
-Dockerfile
 Thumbs.db
 __pycache__/
 build/
@@ -22,6 +25,7 @@ coverage/
 dist/
 node_modules/
 out/
+src/server/Dockerfile
 
 !.env*.template
 !.gitkeep

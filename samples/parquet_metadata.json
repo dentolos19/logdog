@@ -77,17 +77,9 @@
       "ModuleProcessReportAttributes": "{\"RecipeStepStartTime\":\"2026-03-06T10:30:18.456Z\",\"RecipeStepEndTime\":\"2026-03-06T10:30:48.234Z\",\"RecipeStepName\":\"BREAKTHROUGH\",\"SlotID\":\"SLOT_03\"}",
       "SensorKey": "{\"SensorID\":\"PRESSURE_001\"}",
       "Measurements": {
-        "DateTime": [
-          1709725818500,
-          1709725818600,
-          1709725818700
-        ],
+        "DateTime": [1709725818500, 1709725818600, 1709725818700],
         "Type": "Double",
-        "ValueDouble": [
-          4.5,
-          4.6,
-          4.4
-        ],
+        "ValueDouble": [4.5, 4.6, 4.4],
         "ValueString": null,
         "SplitRecord": false
       }
