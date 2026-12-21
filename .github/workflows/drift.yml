@@ -2,7 +2,7 @@ name: Alchemy Drift
 run-name: Alchemy Drift
 on:
   schedule:
-    - cron: "0 1 * * 1"
+    - cron: "0 16 * * 5" # Saturday 00:00 Singapore time
   workflow_dispatch:
 permissions:
   contents: read
