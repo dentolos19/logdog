@@ -11,9 +11,9 @@ This guide covers the local stack, the data layer, the server, and checks. Follo
 
 ## Secrets
 
-The app reads its secrets from the `logdog` project in [Infisical](https://infisical.com): `just start` and every stage other than `production` use the `dev` environment. A local `.env` replaces Infisical for every stage except `production`, so someone without Infisical access can write the keys to `.env` and run `just start`. The keys are `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_REFERER`, `OPENROUTER_TITLE`, and `SECRET_KEY`.
+The app reads its secrets from the `logdog` project in [Infisical](https://infisical.com): `just start` and every stage other than `production` use the `dev` environment. A local `.env` replaces Infisical for every stage except `production`, so someone without Infisical access can write the keys to `.env` and run `just start`. The keys are `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, and `SECRET_KEY`. `alchemy.run.ts` derives `OPENROUTER_REFERER` and `OPENROUTER_TITLE` from the stage instead ([decision 0006](../decisions/0006-derive-openrouter-attribution.md)).
 
-The Worker passes these keys to the container as environment variables. Neither holds data credentials: D1 and R2 are bindings, and the container reaches them through the [data bridge](#data-bridge).
+The Worker passes these keys and the two derived ones to the container as environment variables. Neither holds data credentials: D1 and R2 are bindings, and the container reaches them through the [data bridge](#data-bridge).
 
 ## Databases
 

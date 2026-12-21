@@ -5,7 +5,8 @@ import { type BridgeEnv, DATA_HOST, serveBindings } from "#/lib/data-bridge.serv
 import { protectRequest } from "#/lib/protection.server";
 
 const PORT = 3001;
-const SECRETS = ["OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENROUTER_REFERER", "OPENROUTER_TITLE", "SECRET_KEY"];
+// The Worker's secrets and the settings `alchemy.run.ts` derives from the stage, passed on to the server.
+const SERVER_KEYS = ["OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENROUTER_REFERER", "OPENROUTER_TITLE", "SECRET_KEY"];
 
 // A narrow environment keeps the Server class out of the `Cloudflare.Env` type it is part of.
 type ServerEnv = BridgeEnv & Record<string, unknown>;
@@ -23,7 +24,7 @@ export class Server extends Container<ServerEnv> {
   sleepAfter = "10m";
   envVars: Record<string, string> = {
     ...Object.fromEntries(
-      SECRETS.flatMap((key) => (typeof this.env[key] === "string" ? [[key, this.env[key] as string]] : [])),
+      SERVER_KEYS.flatMap((key) => (typeof this.env[key] === "string" ? [[key, this.env[key] as string]] : [])),
     ),
     LOGDOG_DATA_URL: `http://${DATA_HOST}`,
   };

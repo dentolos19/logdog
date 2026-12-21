@@ -18,6 +18,7 @@ const workerName = "logdog";
 const productionStage = "production";
 const infisicalProject = "logdog";
 const domain = "logdog.dennise.me";
+const title = "Logdog";
 
 // Cloudflare's documented Turnstile keys that always pass, for every stage except production. See decision 0005.
 const turnstileTestSiteKey = "1x00000000000000000000AA";
@@ -64,6 +65,10 @@ export const App = Cloudflare.Website.Vite(
     const { stage } = yield* Stack;
     const name = yield* names;
     const production = stage === productionStage;
+    const development = process.env.ALCHEMY_DEV === "true";
+    // Production is served on its custom domain. Every other stage uses its own URL: the Worker's, or the local dev
+    // server's under `alchemy dev`.
+    const url = production ? `https://${domain}` : Cloudflare.Worker.URL;
     // Only production has a real widget, since it needs a known hostname; every other stage uses the test keys.
     const turnstile = production
       ? yield* Cloudflare.Turnstile.Widget("Turnstile", { domains: [domain], mode: "managed" })
@@ -85,8 +90,9 @@ export const App = Cloudflare.Website.Vite(
       env: {
         OPENROUTER_API_KEY: secret("OPENROUTER_API_KEY"),
         OPENROUTER_MODEL: secret("OPENROUTER_MODEL"),
-        OPENROUTER_REFERER: secret("OPENROUTER_REFERER"),
-        OPENROUTER_TITLE: secret("OPENROUTER_TITLE"),
+        // OpenRouter attributes requests to the app's URL and name, marked outside production. See decision 0006.
+        OPENROUTER_REFERER: url,
+        OPENROUTER_TITLE: production ? title : `${title} (${development ? "Development" : "Preview"})`,
         SECRET_KEY: secret("SECRET_KEY"),
         TURNSTILE_SECRET: turnstile?.secret ?? Redacted.make(turnstileTestSecret),
         // The public site key is inlined into the client bundle, which renders the widget on the register form.

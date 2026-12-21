@@ -12,7 +12,8 @@ def _get_env_var(key: str, default: str | None = None) -> SecretStr:
     return SecretStr(value.strip().strip("'\"").strip())
 
 
-# The Worker passes these from Infisical; D1 and R2 are reached through `LOGDOG_DATA_URL` instead (decision 0004).
+# The Worker passes its secrets from Infisical and the OpenRouter referer and title it derives from the stage
+# (decision 0006); D1 and R2 are reached through `LOGDOG_DATA_URL` instead (decision 0004).
 SECRET_KEY = _get_env_var("SECRET_KEY")
 
 OPENROUTER_API_KEY = _get_env_var("OPENROUTER_API_KEY")
