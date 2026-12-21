@@ -11,9 +11,11 @@ import {
 import { createOpenRouterText } from "@tanstack/ai-openrouter";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
+import { env } from "cloudflare:workers";
 import { z } from "zod";
 
 import { getEnv } from "#/environment";
+import { limitChat } from "#/lib/protection.server";
 
 const ACCESS_TOKEN_COOKIE = "logdog-access-token";
 
@@ -715,6 +717,8 @@ export const streamLogChat = createServerFn({ method: "POST" })
     const accessToken = parseCookieValue(cookies, ACCESS_TOKEN_COOKIE);
     const authorizationHeader = accessToken ? `Bearer ${accessToken}` : "";
 
+    await limitChat(accessToken, env);
+
     const tools = createLogChatServerTools({
       entryId: data.entryId,
       origin: backendOrigin,
@@ -812,6 +816,7 @@ export const generateChatSuggestions = createServerFn({ method: "POST" })
     ].join("\n");
 
     try {
+      await limitChat(accessToken, env);
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {

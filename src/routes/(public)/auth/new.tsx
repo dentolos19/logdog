@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { useAuth } from "#/components/auth-provider";
+import { Turnstile } from "#/components/turnstile";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "#/components/ui/card";
 import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from "#/components/ui/field";
@@ -20,6 +21,9 @@ function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  // A token works once, so a failed attempt renders a fresh challenge.
+  const [challenge, setChallenge] = useState(0);
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -37,8 +41,11 @@ function RegisterPage() {
     if (password !== confirmPassword) {
       return "Passwords do not match.";
     }
+    if (turnstileToken === null) {
+      return "Complete the verification challenge.";
+    }
     return null;
-  }, [confirmPassword, email, password]);
+  }, [confirmPassword, email, password, turnstileToken]);
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
@@ -58,19 +65,21 @@ function RegisterPage() {
     event.preventDefault();
     setServerError(null);
 
-    if (validationError !== null) {
-      setServerError(validationError);
+    if (validationError !== null || turnstileToken === null) {
+      setServerError(validationError ?? "Complete the verification challenge.");
       return;
     }
 
     setIsSubmitting(true);
     try {
-      await signUp(email.trim(), password);
+      await signUp(email.trim(), password, turnstileToken);
       await navigate({ to: "/dashboard" });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Something went wrong.";
       setServerError(message);
       toast.error(message);
+      setTurnstileToken(null);
+      setChallenge((value) => value + 1);
     } finally {
       setIsSubmitting(false);
     }
@@ -126,6 +135,8 @@ function RegisterPage() {
                   />
                 </FieldContent>
               </Field>
+
+              <Turnstile key={challenge} onToken={setTurnstileToken} />
 
               {serverError !== null && <FieldError>{serverError}</FieldError>}
 

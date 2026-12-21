@@ -13,7 +13,7 @@ type AuthContextValue = {
   isLoading: boolean;
   isAuthenticated: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<void>;
+  signUp: (email: string, password: string, turnstileToken: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<AuthUser | null>;
 };
@@ -63,8 +63,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(me);
   }, []);
 
-  const signUp = useCallback(async (email: string, password: string) => {
-    await register({ email, password });
+  const signUp = useCallback(async (email: string, password: string, turnstileToken: string) => {
+    await register({ email, password, turnstile_token: turnstileToken });
     await login({ email, password });
     const me = await getMe();
     setUser(me);

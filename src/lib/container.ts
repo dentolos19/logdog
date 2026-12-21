@@ -2,6 +2,7 @@ import { Container, getContainer } from "@cloudflare/containers";
 import { env, WorkerEntrypoint } from "cloudflare:workers";
 
 import { type BridgeEnv, DATA_HOST, serveBindings } from "#/lib/data-bridge.server";
+import { protectRequest } from "#/lib/protection.server";
 
 const PORT = 3001;
 const SECRETS = ["OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENROUTER_REFERER", "OPENROUTER_TITLE", "SECRET_KEY"];
@@ -40,6 +41,8 @@ export async function forward(ctx: { request: Request }) {
   const request = ctx instanceof Request ? ctx : ctx.request;
   const url = new URL(request.url, "http://localhost");
   url.pathname = url.pathname.replace(/^\/api/, "") || "/";
+  const rejected = await protectRequest(request, url.pathname, env);
+  if (rejected) return rejected;
   // The container's server answers `Expect: 100-continue` with an interim response, which the proxy rejects.
   const headers = new Headers(request.headers);
   headers.delete("expect");

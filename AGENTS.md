@@ -11,6 +11,7 @@ Logdog parses uploaded log files of any format into queryable tables and lets us
 - `just test`: Run the TypeScript and Python test suites against in-memory SQLite.
 - `just secure`: Scan for leaked secrets, vulnerable dependencies, unsafe workflows, and risky code. See [Security Checks](docs/guides/security-checks.md).
 - `just plan`: Preview what `just deploy` would create, replace, or change.
+- `just drift`: Check whether the deployed resources differ from the state, without repairing them. Weekly in CI.
 - `just deploy`: Create or update every resource, apply migrations, and deploy with Alchemy, using secrets from Infisical. Set `environment=<name>` to deploy another stage.
 - `just destroy`: Delete every resource of a stage. Refuses to run without an explicit `environment`.
 

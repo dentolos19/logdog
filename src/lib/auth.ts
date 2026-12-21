@@ -6,6 +6,7 @@ const REFRESH_TOKEN_COOKIE_NAME = "logdog-refresh-token";
 type RegisterPayload = {
   email: string;
   password: string;
+  turnstile_token: string;
 };
 
 type LoginPayload = {

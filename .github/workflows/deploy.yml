@@ -9,7 +9,7 @@ permissions:
   contents: read
 concurrency:
   group: Deploy-${{ github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   test:
     name: Quality Gate

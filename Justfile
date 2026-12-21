@@ -44,6 +44,9 @@ secure:
 plan *args:
     bun x alchemy plan --stage {{ quote(stage) }} {{ args }}
 
+drift *args:
+    bun x alchemy drift --stage {{ quote(stage) }} {{ args }}
+
 deploy *args: install
     bun x alchemy deploy --stage {{ quote(stage) }} {{ args }}
 

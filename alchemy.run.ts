@@ -3,12 +3,14 @@ import { existsSync } from "node:fs";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Infisical from "@alchemy.run/infisical";
 import * as Alchemy from "alchemy";
+import { RemovalPolicy } from "alchemy";
 import * as Secrets from "alchemy/Secrets";
 import { Stack } from "alchemy/Stack";
 import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 
 import type { Server } from "./src/lib/container.ts";
 
@@ -16,6 +18,10 @@ const workerName = "logdog";
 const productionStage = "production";
 const infisicalProject = "logdog";
 const domain = "logdog.dennise.me";
+
+// Cloudflare's documented Turnstile keys that always pass, for every stage except production. See decision 0005.
+const turnstileTestSiteKey = "1x00000000000000000000AA";
+const turnstileTestSecret = "1x0000000000000000000000000000000AA";
 
 /**
  * Derives every resource name from `workerName`: the app Worker is `logdog-app`, the container `logdog-backend`, and
@@ -31,23 +37,26 @@ const names = Effect.gen(function* () {
 
 const secret = (key: string) => Config.Redacted(key);
 
+/** Production keeps its data: a plan that would replace or delete a protected resource fails. See decision 0005. */
+const isProduction = Effect.map(Stack, ({ stage }) => stage === productionStage);
+
 /** Accounts, log groups, uploads, and parsing results. */
 export const Database = Effect.gen(function* () {
   const name = yield* names;
   return yield* Cloudflare.D1.Database("Database", { name: name(), migrations: "./migrations" });
-});
+}).pipe(RemovalPolicy.protect(isProduction));
 
 /** The parsed tables, created at runtime, kept apart from the main database. See decision 0004. */
 export const Megabase = Effect.gen(function* () {
   const name = yield* names;
   return yield* Cloudflare.D1.Database("Megabase", { name: name("megabase"), migrations: "./migrations-megabase" });
-});
+}).pipe(RemovalPolicy.protect(isProduction));
 
 /** The uploaded log files. */
 export const Bucket = Effect.gen(function* () {
   const name = yield* names;
   return yield* Cloudflare.R2.Bucket("Bucket", { name: name() });
-});
+}).pipe(RemovalPolicy.protect(isProduction));
 
 export const App = Cloudflare.Website.Vite(
   "App",
@@ -55,6 +64,10 @@ export const App = Cloudflare.Website.Vite(
     const { stage } = yield* Stack;
     const name = yield* names;
     const production = stage === productionStage;
+    // Only production has a real widget, since it needs a known hostname; every other stage uses the test keys.
+    const turnstile = production
+      ? yield* Cloudflare.Turnstile.Widget("Turnstile", { domains: [domain], mode: "managed" })
+      : undefined;
     return {
       name: name("app"),
       main: "./src/server.ts",
@@ -64,6 +77,7 @@ export const App = Cloudflare.Website.Vite(
       workersDev: !production,
       dev: { port: 3000 },
       observability: {
+        enabled: true,
         logs: { enabled: true, invocationLogs: true },
         traces: { enabled: true },
         issues: { enabled: true },
@@ -74,6 +88,20 @@ export const App = Cloudflare.Website.Vite(
         OPENROUTER_REFERER: secret("OPENROUTER_REFERER"),
         OPENROUTER_TITLE: secret("OPENROUTER_TITLE"),
         SECRET_KEY: secret("SECRET_KEY"),
+        TURNSTILE_SECRET: turnstile?.secret ?? Redacted.make(turnstileTestSecret),
+        // The public site key is inlined into the client bundle, which renders the widget on the register form.
+        VITE_TURNSTILE_SITE_KEY: turnstile?.sitekey ?? turnstileTestSiteKey,
+
+        // Request limits per minute. See decision 0005.
+        THROTTLE_SIGN_IN: Cloudflare.RateLimit("THROTTLE_SIGN_IN", {
+          namespaceId: 1201,
+          simple: { limit: 10, period: 60 },
+        }),
+        THROTTLE_REGISTER: Cloudflare.RateLimit("THROTTLE_REGISTER", {
+          namespaceId: 1202,
+          simple: { limit: 5, period: 60 },
+        }),
+        THROTTLE_CHAT: Cloudflare.RateLimit("THROTTLE_CHAT", { namespaceId: 1203, simple: { limit: 20, period: 60 } }),
 
         DATABASE: yield* Database,
         MEGABASE: yield* Megabase,
@@ -90,7 +118,7 @@ export const App = Cloudflare.Website.Vite(
       },
     };
   }),
-);
+).pipe(RemovalPolicy.protect(isProduction));
 
 export type AppEnv = Cloudflare.InferEnv<typeof App>;
 
