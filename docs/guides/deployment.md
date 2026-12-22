@@ -32,7 +32,7 @@ A push to `main` runs the [Alchemy Deployment workflow](../../.github/workflows/
 
 ## Drift Check
 
-The [Alchemy Drift workflow](../../.github/workflows/drift.yml) runs every Friday at 16:00 UTC (Saturday 00:00 Singapore time) and on demand, with the same credentials as the deployment but not the `Production` environment. It runs `just drift`, which compares the `production` resources with the state without repairing anything. Drift fails the job (exit code 2), as does a resource an interrupted deploy left unchecked (3), and GitHub emails the owner. Repair with `just drift --repair`, or deploy again to restore the declared state.
+The [Alchemy Drift workflow](../../.github/workflows/drift.yml) runs every Saturday at 00:00 UTC and on demand, with the same credentials as the deployment but not the `Production` environment. It runs `just drift`, which compares the `production` resources with the state without repairing anything. Drift fails the job (exit code 2), as does a resource an interrupted deploy left unchecked (3), and GitHub emails the owner. Repair with `just drift --repair`, or deploy again to restore the declared state.
 
 ## Bot Protection And Limits
 
