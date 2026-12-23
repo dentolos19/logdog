@@ -77,6 +77,15 @@ class ExtractionTests(unittest.TestCase):
         self.assertEqual(call.call_count, engine.MAX_AI_FAILURES)
         self.assertEqual(len(rows_of(result)), 200)
 
+    def test_ai_calls_stop_when_the_time_is_up(self):
+        with (
+            self.extract(RuntimeError("offline")) as call,
+            mock.patch.object(engine, "MAX_AI_SECONDS", -1),
+        ):
+            result = parse("\n".join(f"event {n}" for n in range(200)))
+        call.assert_not_called()
+        self.assertEqual(len(rows_of(result)), 200)
+
     def test_batches_fit_the_prompt(self):
         records = [{"raw": "x" * 3000, "record_index": n} for n in range(7)]
         batches = list(engine._ai_batches(records))

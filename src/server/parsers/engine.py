@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import time
 
 # ElementTree never resolves external entities, and Python 3.13 bundles an expat that limits entity expansion.
 # nosemgrep: python.lang.security.use-defused-xml.use-defused-xml
@@ -58,6 +59,8 @@ AI_PARSER_PROMPT_VERSION = "2.0.0"
 # The AI calls one parse job may make to extract rows. Records beyond them are read without the AI.
 MAX_AI_BATCHES = int(os.environ.get("LOGDOG_MAX_AI_BATCHES", "100"))
 AI_BATCH_RECORDS = 20
+# The container sleeps after ten minutes without requests, which would interrupt a longer job.
+MAX_AI_SECONDS = 480
 # A model that keeps failing is not asked again, so an outage does not hold a worker for hours.
 MAX_AI_FAILURES = 3
 
@@ -1587,13 +1590,13 @@ class UniversalAIParser(ParserPipeline):
 
         if columns_plan:
             # Every file of an archive gets an equal share of the job's AI calls.
-            batch_limit = max(
-                1, MAX_AI_BATCHES // max(1, len(classification.file_classifications))
-            )
+            file_count = max(1, len(classification.file_classifications))
+            batch_limit = max(1, MAX_AI_BATCHES // file_count)
+            deadline = time.monotonic() + MAX_AI_SECONDS / file_count
             failures = 0
             for batch_records in _ai_batches(all_records):
                 batch_count += 1
-                if failures == MAX_AI_FAILURES:
+                if failures == MAX_AI_FAILURES or time.monotonic() > deadline:
                     batch_limit = min(batch_limit, batch_count - 1)
                 try:
                     batch = (
