@@ -144,3 +144,28 @@
     @apply font-sans;
   }
 }
+
+/* The concept notice stays on screen, so everything as tall as the screen leaves room for it. */
+:root {
+  --concept-notice-height: 1.75rem;
+}
+
+body {
+  padding-bottom: var(--concept-notice-height);
+}
+
+.h-dvh,
+.h-screen,
+.h-svh {
+  height: calc(100dvh - var(--concept-notice-height));
+}
+
+.min-h-dvh,
+.min-h-screen,
+.min-h-svh {
+  min-height: calc(100dvh - var(--concept-notice-height));
+}
+
+[data-sonner-toaster][data-y-position="bottom"] {
+  margin-bottom: var(--concept-notice-height);
+}

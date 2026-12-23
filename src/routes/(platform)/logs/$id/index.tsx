@@ -333,7 +333,7 @@ function LogGroupPage() {
   };
 
   return (
-    <div className={"flex h-[calc(100dvh-3rem)] flex-col"}>
+    <div className={"flex h-[calc(100dvh-3rem-var(--concept-notice-height))] flex-col"}>
       <PageHeader
         breadcrumbs={
           group

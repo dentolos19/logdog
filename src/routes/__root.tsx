@@ -1,6 +1,7 @@
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 
 import AppProvider from "#/components/app-provider";
+import ConceptNotice from "#/components/concept-notice";
 import { ScrollArea } from "#/components/ui/scroll-area";
 
 import appCss from "../styles.css?url";
@@ -53,6 +54,7 @@ export const Route = createRootRoute({
         <AppProvider>
           <ScrollArea className={"h-dvh w-dvw"}>{children}</ScrollArea>
         </AppProvider>
+        <ConceptNotice />
         <Scripts />
       </body>
     </html>

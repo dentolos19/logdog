@@ -30,6 +30,7 @@ Logdog uses a dark, high-contrast look: near-black surfaces, light gray text, an
 - A shared page header shows breadcrumbs and page actions through a page header context.
 - The log group page organizes content into Data, Processes, Chat, and Report tabs.
 - Logos and icons have light and dark variants in [`public`](public).
+- Every page ends with a slim notice that the app is a concept, not for use in real situations. [`src/components/concept-notice.tsx`](src/components/concept-notice.tsx) stays fixed at the bottom of the screen, so anything pinned there or sized to the screen subtracts `--concept-notice-height`.
 
 ## Component Rules
 
