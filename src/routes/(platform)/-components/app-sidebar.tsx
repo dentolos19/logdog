@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
-import { ChevronUpIcon, LayoutDashboardIcon, LogOutIcon, ScrollTextIcon, UserCircle2Icon } from "lucide-react";
+import { ChevronUpIcon, LayoutDashboardIcon, LogOutIcon, ScrollTextIcon } from "lucide-react";
 
 import { useAuth } from "#/components/auth-provider";
 import { Avatar, AvatarFallback } from "#/components/ui/avatar";
@@ -30,7 +30,7 @@ const navigation = [
 ];
 
 export function AppSidebar() {
-  const { state } = useSidebar();
+  const { state, setOpenMobile } = useSidebar();
   const location = useLocation();
   const navigate = useNavigate();
   const { user, signOut } = useAuth();
@@ -46,15 +46,9 @@ export function AppSidebar() {
     <Sidebar collapsible={"icon"}>
       <SidebarHeader className={"h-12 shrink-0 items-center justify-center border-b p-0"}>
         {state === "collapsed" ? (
-          <>
-            <img alt="Logdog" className="h-6 w-auto dark:hidden" src="/icon.png" />
-            <img alt="Logdog" className="hidden h-6 w-auto dark:block" src="/icon-dark.png" />
-          </>
+          <img alt={"Logdog"} className={"h-6 w-auto"} src={"/icon-dark.png"} />
         ) : (
-          <>
-            <img alt="Logdog" className="h-8 w-auto dark:hidden" src="/logo.png" />
-            <img alt="Logdog" className="hidden h-8 w-auto dark:block" src="/logo-dark.png" />
-          </>
+          <img alt={"Logdog"} className={"h-8 w-auto"} src={"/logo-dark.png"} />
         )}
       </SidebarHeader>
 
@@ -64,8 +58,8 @@ export function AppSidebar() {
             <SidebarMenu>
               {navigation.map((item) => (
                 <SidebarMenuItem key={item.href}>
-                  <SidebarMenuButton asChild isActive={location.pathname === item.href} tooltip={item.label}>
-                    <Link to={item.href}>
+                  <SidebarMenuButton asChild isActive={location.pathname.startsWith(item.href)} tooltip={item.label}>
+                    <Link onClick={() => setOpenMobile(false)} to={item.href}>
                       <item.icon />
                       <span>{item.label}</span>
                     </Link>
@@ -94,13 +88,9 @@ export function AppSidebar() {
               <DropdownMenuContent align={"start"} side={"top"}>
                 <DropdownMenuLabel className={"truncate"}>{user?.email}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem>
-                  <UserCircle2Icon />
-                  Signed in
-                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => void onSignOut()} variant={"destructive"}>
                   <LogOutIcon />
-                  Sign out
+                  Sign Out
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

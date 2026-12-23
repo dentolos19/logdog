@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { DownloadIcon, PencilIcon, Trash2Icon } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -23,6 +23,8 @@ import { Skeleton } from "#/components/ui/skeleton";
 import { Spinner } from "#/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
+import { ApiError } from "#/lib/auth";
+import { saveFile } from "#/lib/download";
 import {
   createLogProcess,
   deleteLogGroup,
@@ -57,6 +59,7 @@ export const Route = createFileRoute("/(platform)/logs/$id/")({
       tab: z.enum(logGroupTabs).optional(),
     })
     .catch({}),
+  head: () => ({ meta: [{ title: "Log Group - Logdog" }] }),
   component: LogGroupPage,
 });
 
@@ -84,6 +87,7 @@ function LogGroupPage() {
   const [renameName, setRenameName] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
   const [isRenaming, setIsRenaming] = useState(false);
+  const [isDownloadingWorkbook, setIsDownloadingWorkbook] = useState(false);
   const [retryingProcessIds, setRetryingProcessIds] = useState<Set<string>>(new Set());
 
   const fetchGroup = useCallback(async () => {
@@ -92,13 +96,11 @@ function LogGroupPage() {
       const data = await getLogGroup(id);
       setGroup(data);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to load log group.";
-      const notFound = message.includes("404") || message.toLowerCase().includes("not found");
-      if (notFound) {
+      if (error instanceof ApiError && error.status === 404) {
         await navigate({ to: "/logs" });
         return;
       }
-      setFetchError(message);
+      setFetchError(error instanceof Error ? error.message : "Could not load the log group.");
     }
   }, [id, navigate]);
 
@@ -109,7 +111,7 @@ function LogGroupPage() {
       const data = await listLogProcesses(id);
       setProcesses(data);
     } catch (error) {
-      setProcessesError(error instanceof Error ? error.message : "Failed to load processes.");
+      setProcessesError(error instanceof Error ? error.message : "Could not load the processes.");
     } finally {
       setProcessesLoading(false);
     }
@@ -121,7 +123,7 @@ function LogGroupPage() {
       const data = await listLogFiles(id);
       setFiles(data);
     } catch (error) {
-      setFilesError(error instanceof Error ? error.message : "Failed to load files.");
+      setFilesError(error instanceof Error ? error.message : "Could not load the files.");
     }
   }, [id]);
 
@@ -147,13 +149,13 @@ function LogGroupPage() {
           file_ids: [process.file_id],
         });
         if (response.process_ids.length === 0) {
-          throw new Error(response.errors[0] ?? "Retry failed.");
+          throw new Error(response.errors[0] ?? "Could not process the file again.");
         }
 
-        toast.success("Reprocessing queued.");
+        toast.success("The file is queued to be processed again.");
         await Promise.all([fetchProcesses(), fetchFiles()]);
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Failed to retry process.";
+        const message = error instanceof Error ? error.message : "Could not process the file again.";
         toast.error(message);
       } finally {
         setRetryingProcessIds((previous) => {
@@ -178,10 +180,6 @@ function LogGroupPage() {
   }, [search.tab]);
 
   useEffect(() => {
-    if (activeTab !== "processes") {
-      return;
-    }
-
     const hasActiveProcesses = processes.some(
       (process) => process.status === "queued" || process.status === "processing",
     );
@@ -194,7 +192,7 @@ function LogGroupPage() {
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [activeTab, processes, fetchProcesses]);
+  }, [processes, fetchProcesses]);
 
   const openRenameDialog = () => {
     setRenameName(group?.name ?? "");
@@ -206,8 +204,8 @@ function LogGroupPage() {
     if (!renameName.trim()) {
       return "Name is required.";
     }
-    if (renameName.trim().length > 255) {
-      return "Name must be 255 characters or less.";
+    if (renameName.trim().length > 200) {
+      return "Name must be 200 characters or less.";
     }
     return null;
   }, [renameName]);
@@ -228,9 +226,7 @@ function LogGroupPage() {
       setIsRenameDialogOpen(false);
       toast.success("Log group renamed.");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to rename log group.";
-      setRenameError(message);
-      toast.error(message);
+      setRenameError(error instanceof Error ? error.message : "Could not rename the log group.");
     } finally {
       setIsRenaming(false);
     }
@@ -239,15 +235,14 @@ function LogGroupPage() {
   const onDelete = async () => {
     setIsDeleting(true);
     setIsDeleteAlertOpen(false);
-    const deletingToastId = toast.loading("Deleting log group...");
+    const deletingToastId = toast.loading("Deleting the log group…");
     try {
       await deleteLogGroup(id);
       toast.success("Log group deleted.", { id: deletingToastId });
       await navigate({ to: "/logs" });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to delete log group.";
+      const message = error instanceof Error ? error.message : "Could not delete the log group.";
       toast.error(message, { id: deletingToastId });
-      setFetchError(message);
     } finally {
       setIsDeleting(false);
     }
@@ -326,27 +321,19 @@ function LogGroupPage() {
     setTableHighlightRequest(null);
   }, []);
 
-  const mainRef = useRef<HTMLDivElement>(null);
-  const [mainWidth, setMainWidth] = useState<number | null>(null);
-
-  useEffect(() => {
-    const element = mainRef.current;
-    if (element === null) {
-      return;
+  const onDownloadWorkbook = async () => {
+    setIsDownloadingWorkbook(true);
+    try {
+      saveFile(await downloadWorkbookReport(id), "logdog_workbook.xlsx");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not download the workbook.");
+    } finally {
+      setIsDownloadingWorkbook(false);
     }
-
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry !== undefined) {
-        setMainWidth(entry.contentRect.width);
-      }
-    });
-
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  };
 
   return (
-    <div className={"flex h-full flex-col"}>
+    <div className={"flex h-[calc(100dvh-3rem)] flex-col"}>
       <PageHeader
         breadcrumbs={
           group
@@ -362,33 +349,20 @@ function LogGroupPage() {
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
-                  aria-label={"Download workbook"}
-                  onClick={async () => {
-                    try {
-                      const blob = await downloadWorkbookReport(id);
-                      const url = window.URL.createObjectURL(blob);
-                      const a = document.createElement("a");
-                      a.href = url;
-                      a.download = `logdog_workbook.xlsx`;
-                      document.body.appendChild(a);
-                      a.click();
-                      document.body.removeChild(a);
-                      window.URL.revokeObjectURL(url);
-                    } catch (err) {
-                      toast.error(err instanceof Error ? err.message : "Download failed.");
-                    }
-                  }}
+                  aria-label={"Download Workbook"}
+                  disabled={isDownloadingWorkbook}
+                  onClick={() => void onDownloadWorkbook()}
                   size={"icon-sm"}
                   variant={"ghost"}
                 >
-                  <DownloadIcon />
+                  {isDownloadingWorkbook ? <Spinner /> : <DownloadIcon />}
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Download Workbook</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button aria-label={"Rename group"} onClick={openRenameDialog} size={"icon-sm"} variant={"ghost"}>
+                <Button aria-label={"Rename Group"} onClick={openRenameDialog} size={"icon-sm"} variant={"ghost"}>
                   <PencilIcon />
                 </Button>
               </TooltipTrigger>
@@ -397,7 +371,7 @@ function LogGroupPage() {
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
-                  aria-label={"Delete group"}
+                  aria-label={"Delete Group"}
                   onClick={() => setIsDeleteAlertOpen(true)}
                   size={"icon-sm"}
                   variant={"ghost"}
@@ -411,7 +385,7 @@ function LogGroupPage() {
         )}
       </PageHeader>
 
-      <main className={"flex min-h-0 min-w-0 flex-1 flex-col gap-6 overflow-hidden"} ref={mainRef}>
+      <div className={"flex min-h-0 min-w-0 flex-1 flex-col gap-6 overflow-hidden"}>
         {group === null && fetchError === null && (
           <div className={"flex flex-col gap-6 p-4"}>
             <Skeleton className={"h-28 w-full rounded-lg"} />
@@ -423,7 +397,7 @@ function LogGroupPage() {
           <div className={"flex flex-col items-center gap-4 py-12 text-center"}>
             <p className={"text-sm text-destructive"}>{fetchError}</p>
             <Button onClick={() => void fetchGroup()} size={"sm"} variant={"outline"}>
-              Try again
+              Try Again
             </Button>
           </div>
         )}
@@ -450,11 +424,28 @@ function LogGroupPage() {
                 </div>
                 {filesError !== null && (
                   <Alert variant={"destructive"}>
-                    <AlertTitle>Failed to load file metadata</AlertTitle>
-                    <AlertDescription>{filesError}</AlertDescription>
+                    <AlertTitle>Could Not Load File Details</AlertTitle>
+                    <AlertDescription className={"flex flex-col items-start gap-3"}>
+                      {filesError}
+                      <Button onClick={() => void fetchFiles()} size={"sm"} variant={"outline"}>
+                        Try Again
+                      </Button>
+                    </AlertDescription>
                   </Alert>
                 )}
-                <div style={mainWidth !== null ? { maxWidth: `${mainWidth}px` } : undefined}>
+                {processes.length === 0 && processesLoading ? (
+                  <Skeleton className={"h-48 w-full"} />
+                ) : processes.length === 0 && processesError !== null ? (
+                  <Alert variant={"destructive"}>
+                    <AlertTitle>Could Not Load the Tables</AlertTitle>
+                    <AlertDescription className={"flex flex-col items-start gap-3"}>
+                      {processesError}
+                      <Button onClick={() => void fetchProcesses()} size={"sm"} variant={"outline"}>
+                        Try Again
+                      </Button>
+                    </AlertDescription>
+                  </Alert>
+                ) : (
                   <TablesTab
                     entryId={id}
                     files={files}
@@ -462,7 +453,7 @@ function LogGroupPage() {
                     onHighlightHandled={onTableHighlightHandled}
                     processes={processes}
                   />
-                </div>
+                )}
               </section>
             </TabsContent>
 
@@ -473,6 +464,7 @@ function LogGroupPage() {
               <ProcessesTab
                 error={processesError}
                 isLoading={processesLoading}
+                onReload={() => void fetchProcesses()}
                 onRetryProcess={onRetryProcess}
                 onShowTables={onShowProcessTables}
                 processes={processes}
@@ -484,12 +476,12 @@ function LogGroupPage() {
               <ChatbotTab entryId={id} groupName={group?.name ?? "this log group"} tables={tables} />
             </TabsContent>
 
-            <TabsContent className={"flex flex-col gap-6 overflow-y-auto p-6"} value={"report"}>
+            <TabsContent className={"flex flex-col gap-6 overflow-y-auto p-4 md:p-6"} value={"report"}>
               <ReportTab logGroupId={id} tableNames={tables} />
             </TabsContent>
           </Tabs>
         )}
-      </main>
+      </div>
 
       <Dialog onOpenChange={setIsRenameDialogOpen} open={isRenameDialogOpen}>
         <DialogContent>
@@ -504,23 +496,25 @@ function LogGroupPage() {
                 <FieldLabel htmlFor={"rename-log-group"}>Name</FieldLabel>
                 <FieldContent>
                   <Input
+                    aria-describedby={renameError === null ? undefined : "rename-log-group-error"}
+                    aria-invalid={renameError !== null}
                     autoComplete={"off"}
                     id={"rename-log-group"}
                     onChange={(event) => setRenameName(event.target.value)}
                     placeholder={"e.g. Production API Logs"}
                     value={renameName}
                   />
+                  {renameError !== null && <FieldError id={"rename-log-group-error"}>{renameError}</FieldError>}
                 </FieldContent>
               </Field>
-
-              {renameError !== null && <FieldError>{renameError}</FieldError>}
 
               <div className={"flex justify-end gap-2"}>
                 <Button onClick={() => setIsRenameDialogOpen(false)} type={"button"} variant={"outline"}>
                   Cancel
                 </Button>
                 <Button disabled={isRenaming} type={"submit"}>
-                  {isRenaming ? <Spinner /> : "Rename"}
+                  {isRenaming && <Spinner />}
+                  Save Changes
                 </Button>
               </div>
             </FieldGroup>
@@ -531,7 +525,7 @@ function LogGroupPage() {
       <AlertDialog onOpenChange={setIsDeleteAlertOpen} open={isDeleteAlertOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete log group?</AlertDialogTitle>
+            <AlertDialogTitle>Delete Log Group?</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete <strong className={"text-foreground"}>{group?.name}</strong> and all
               associated data. This action cannot be undone.
@@ -541,7 +535,8 @@ function LogGroupPage() {
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
             <AlertDialogAction disabled={isDeleting} onClick={() => void onDelete()} variant={"destructive"}>
-              {isDeleting ? <Spinner /> : "Delete"}
+              {isDeleting && <Spinner />}
+              Delete
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

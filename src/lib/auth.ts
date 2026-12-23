@@ -84,12 +84,25 @@ export function clearAuthTokens() {
   clearCookieValue(REFRESH_TOKEN_COOKIE_NAME);
 }
 
-async function parseJsonResponse<T>(response: Response) {
-  if (!response.ok) {
-    const payload = await response.text();
-    throw new Error(`Request failed (${response.status}): ${payload}`);
+/** A failed API call. The server writes `detail` for the user; anything else is replaced with a general message. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
   }
+}
 
+export async function assertOk(response: Response) {
+  if (response.ok) return;
+  const payload: unknown = await response.json().catch(() => null);
+  const detail = payload !== null && typeof payload === "object" && "detail" in payload ? payload.detail : null;
+  throw new ApiError(typeof detail === "string" ? detail : "Something went wrong. Please try again.", response.status);
+}
+
+export async function parseJsonResponse<T>(response: Response) {
+  await assertOk(response);
   return (await response.json()) as T;
 }
 
@@ -246,12 +259,20 @@ function withAuthHeaders(init?: RequestInit) {
   return headers;
 }
 
+async function send(path: string, init: RequestInit) {
+  try {
+    return await fetch(`/api${path}`, init);
+  } catch {
+    throw new ApiError("Could not reach the server. Check your connection and try again.", 0);
+  }
+}
+
 /** Calls the API as the signed-in user, refreshing an expired access token once. */
 export const $fetch = async (path: string, init?: RequestInit) => {
   const previousAccessToken = getAccessToken();
   const headers = withAuthHeaders(init);
 
-  const response = await fetch(`/api${path}`, {
+  const response = await send(path, {
     ...init,
     headers,
   });
@@ -269,7 +290,7 @@ export const $fetch = async (path: string, init?: RequestInit) => {
     await refreshTokens();
   }
 
-  return fetch(`/api${path}`, {
+  return send(path, {
     ...init,
     headers: withAuthHeaders(init),
   });

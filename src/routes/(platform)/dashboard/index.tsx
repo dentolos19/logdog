@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BarChart3Icon, FileIcon, FolderOpenIcon, GaugeIcon, PieChartIcon, RowsIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, Cell, Pie, PieChart, XAxis } from "recharts";
 
+import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
+import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
 import {
   ChartContainer,
@@ -26,28 +28,27 @@ const processStatusChartConfig = {
 } satisfies import("#/components/ui/chart").ChartConfig;
 
 export const Route = createFileRoute("/(platform)/dashboard/")({
+  head: () => ({ meta: [{ title: "Dashboard - Logdog" }] }),
   component: DashboardPage,
 });
 
 function DashboardPage() {
   const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const loading = stats === null;
+
+  const fetchStats = useCallback(async () => {
+    setError(null);
+    try {
+      setStats(await getDashboardStats());
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Something went wrong. Please try again.");
+    }
+  }, []);
 
   useEffect(() => {
-    const fetchStats = async () => {
-      setLoading(true);
-      try {
-        const data = await getDashboardStats();
-        setStats(data);
-      } catch {
-        setStats(null);
-      } finally {
-        setLoading(false);
-      }
-    };
-
     void fetchStats();
-  }, []);
+  }, [fetchStats]);
 
   const processStatusData = useMemo(() => {
     if (!stats) return [];
@@ -68,45 +69,64 @@ function DashboardPage() {
   }, [stats]);
 
   const fileFormatChartConfig = useMemo(() => {
-    const config: Record<string, { label: string; color: string }> = {};
-    fileFormatData.forEach((item, index) => {
+    const config: Record<string, { label: string }> = {};
+    fileFormatData.forEach((item) => {
       const label = item.format.replace(/^\./, "").toUpperCase() || "UNKNOWN";
-      config[item.format] = { label, color: CHART_COLORS[index % CHART_COLORS.length] };
+      config[item.format] = { label };
     });
     return config;
   }, [fileFormatData]);
 
+  if (error !== null) {
+    return (
+      <>
+        <PageHeader breadcrumbs={[{ label: "Dashboard" }]} />
+        <div className={"p-4 md:p-6"}>
+          <Alert variant={"destructive"}>
+            <AlertTitle>Could Not Load the Dashboard</AlertTitle>
+            <AlertDescription className={"flex flex-col items-start gap-3"}>
+              {error}
+              <Button onClick={() => void fetchStats()} size={"sm"} variant={"outline"}>
+                Try Again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader breadcrumbs={[{ label: "Dashboard" }]} />
-      <div className={"flex flex-1 flex-col gap-6 p-6"}>
+      <div className={"flex flex-1 flex-col gap-6 p-4 md:p-6"}>
         <div className={"grid gap-4 md:grid-cols-2 lg:grid-cols-4"}>
           <StatCard
-            description={"Total log groups created"}
+            description={"Total log groups created."}
             icon={FolderOpenIcon}
             loading={loading}
             title={"Log Groups"}
             value={stats?.log_group_count ?? 0}
           />
           <StatCard
-            description={"Files uploaded across all groups"}
+            description={"Files uploaded across all groups."}
             icon={FileIcon}
             loading={loading}
             title={"Total Files"}
             value={stats?.total_files ?? 0}
           />
           <StatCard
-            description={"Rows inferred from process results"}
+            description={"Rows parsed from your files."}
             icon={RowsIcon}
             loading={loading}
             title={"Total Rows"}
             value={stats?.total_rows ?? 0}
           />
           <StatCard
-            description={"Across all completed processes"}
+            description={"Across all completed processes."}
             icon={GaugeIcon}
             loading={loading}
-            title={"Avg Parser Confidence"}
+            title={"Average Parser Confidence"}
             value={stats?.avg_parser_confidence != null ? `${Math.round(stats.avg_parser_confidence * 100)}%` : "—"}
           />
         </div>

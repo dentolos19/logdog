@@ -39,7 +39,7 @@ const FEATURES = [
   },
   {
     Icon: Search,
-    title: "Full-Text And Structured Search",
+    title: "Full-Text and Structured Search",
     description: "Search across every field and entry with regex, exact match, or natural language.",
   },
   {
@@ -69,19 +69,19 @@ const STATS = [
 const STEPS = [
   {
     number: "01",
-    title: "Upload or stream your logs",
-    description: "Drag and drop files or connect your source. Any format, any source.",
+    title: "Upload Your Logs",
+    description: "Drag and drop files in any format.",
     detail: "Supports plaintext, JSON, CSV, syslog, and mixed-format bundles",
   },
   {
     number: "02",
-    title: "AI detects structure",
+    title: "AI Detects Structure",
     description: "The parser extracts fields, types, and relationships automatically.",
     detail: "Handles structured, semi-structured, and unstructured logs",
   },
   {
     number: "03",
-    title: "Query and act",
+    title: "Query and Act",
     description: "Explore parsed data, inspect processes, and download normalized files.",
     detail: "Designed for debugging, operations, and rapid incident response",
   },
@@ -99,7 +99,7 @@ const UNSTRUCTURED_FORMATS = [
 
 function LandingPage() {
   return (
-    <div className={"min-h-screen overflow-x-hidden bg-[#141414] text-[#f4f4f4]"}>
+    <div className={"min-h-dvh overflow-x-hidden bg-[#141414] text-[#f4f4f4]"}>
       <style>{`
         @keyframes scroll-logs {
           0% { transform: translateY(0); }
@@ -120,6 +120,9 @@ function LandingPage() {
         .stagger-3 { animation-delay: 0.25s; opacity: 0; }
         .stagger-4 { animation-delay: 0.38s; opacity: 0; }
         .stagger-5 { animation-delay: 0.52s; opacity: 0; }
+        @media (prefers-reduced-motion: reduce) {
+          .animate-scroll-logs, .animate-fade-up { animation: none; opacity: 1; }
+        }
       `}</style>
 
       <div
@@ -148,7 +151,7 @@ function LandingPage() {
             Formats
           </a>
           <a className={"transition-colors duration-150 hover:text-white"} href={"#how-it-works"}>
-            How it works
+            How It Works
           </a>
           <a className={"transition-colors duration-150 hover:text-white"} href={"#features"}>
             Features
@@ -162,14 +165,14 @@ function LandingPage() {
             size={"sm"}
             variant={"ghost"}
           >
-            <Link to={"/auth"}>Sign in</Link>
+            <Link to={"/auth"}>Sign In</Link>
           </Button>
           <Button
             asChild
             className={"bg-[#F9F618] font-semibold text-[#141414] shadow-none hover:bg-[#F9F618]/90"}
             size={"sm"}
           >
-            <Link to={"/auth/new"}>Get started</Link>
+            <Link to={"/auth/new"}>Sign Up</Link>
           </Button>
         </div>
       </nav>
@@ -203,7 +206,7 @@ function LandingPage() {
             size={"lg"}
           >
             <Link to={"/auth/new"}>
-              Start parsing free
+              Start Parsing Free
               <ArrowRight className={"size-4"} />
             </Link>
           </Button>
@@ -215,7 +218,7 @@ function LandingPage() {
             size={"lg"}
             variant={"outline"}
           >
-            <a href={"#how-it-works"}>See how it works</a>
+            <a href={"#how-it-works"}>See How It Works</a>
           </Button>
         </div>
 
@@ -239,34 +242,34 @@ function LandingPage() {
                   <div className={"size-3 rounded-full bg-zinc-700"} />
                   <div className={"size-3 rounded-full bg-zinc-700"} />
                 </div>
-                <span className={"ml-2 font-mono text-xs text-zinc-500"}>raw.log</span>
-                <span className={"ml-auto rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500"}>
+                <span className={"ml-2 font-mono text-xs text-zinc-400"}>raw.log</span>
+                <span className={"ml-auto rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"}>
                   INPUT
                 </span>
               </div>
 
               <div className={"relative h-64 overflow-hidden px-5 py-4"}>
                 <div
-                  className={"animate-scroll-logs font-mono text-[11px] leading-[1.7] whitespace-nowrap text-zinc-500"}
+                  className={"animate-scroll-logs font-mono text-[11px] leading-[1.7] whitespace-nowrap text-zinc-400"}
                 >
                   {[...Array(2)].map((_, index) => (
                     <div key={index}>
                       <p>
-                        <span className={"text-zinc-600"}>[14:22:31]</span> <span className={"text-red-400"}>CRIT</span>{" "}
+                        <span className={"text-zinc-400"}>[14:22:31]</span> <span className={"text-red-400"}>CRIT</span>{" "}
                         auth-worker OOM killed after 47 open connections
                       </p>
                       <p>
-                        <span className={"text-zinc-600"}>192.168.1.2</span> - alice [05/Mar/2026:14:22:31]{" "}
+                        <span className={"text-zinc-400"}>192.168.1.2</span> - alice [05/Mar/2026:14:22:31]{" "}
                         <span className={"text-zinc-400"}>"POST /api/login HTTP/1.1"</span>{" "}
                         <span className={"text-[#F9F618]"}>401</span> 1247
                       </p>
                       <p>
                         <span
-                          className={"text-zinc-500"}
+                          className={"text-zinc-400"}
                         >{`{"ts":"2026-03-05","lvl":"WARN","svc":"payments","msg":"retry #3","dur":892}`}</span>
                       </p>
                       <p>
-                        <span className={"text-zinc-600"}>Mar 5 14:22:33</span> prod-node-1 sshd: Failed password for
+                        <span className={"text-zinc-400"}>Mar 5 14:22:33</span> prod-node-1 sshd: Failed password for
                         root from 203.0.113.1
                       </p>
                     </div>
@@ -290,12 +293,12 @@ function LandingPage() {
                     <div className={"size-3 rounded-full bg-zinc-700"} />
                     <div className={"size-3 rounded-full bg-zinc-700"} />
                   </div>
-                  <span className={"ml-2 font-mono text-xs text-zinc-500"}>parsed output</span>
+                  <span className={"ml-2 font-mono text-xs text-zinc-400"}>parsed output</span>
                 </div>
                 <span className={"flex items-center gap-1.5 font-mono text-[10px] text-green-400"}>
                   <span
                     className={
-                      "inline-block size-1.5 animate-[pulse_2s_ease-in-out_infinite] rounded-full bg-green-400"
+                      "inline-block size-1.5 rounded-full bg-green-400 motion-safe:animate-[pulse_2s_ease-in-out_infinite]"
                     }
                   />
                   live
@@ -303,33 +306,33 @@ function LandingPage() {
               </div>
 
               <div className={"h-64 overflow-hidden p-5 font-mono text-[11px] leading-[1.8]"}>
-                <p className={"mb-1 text-zinc-600"}>{`// 1,042 rows - 9 fields extracted`}</p>
+                <p className={"mb-1 text-zinc-400"}>{`// 1,042 rows - 9 fields extracted`}</p>
                 <p>
-                  <span className={"text-violet-400"}>timestamp</span> <span className={"text-zinc-600"}>-&gt;</span>{" "}
+                  <span className={"text-violet-400"}>timestamp</span> <span className={"text-zinc-400"}>-&gt;</span>{" "}
                   <span className={"text-[#F9F618]"}>"2026-03-05T14:22:31Z"</span>
                 </p>
                 <p>
-                  <span className={"text-violet-400"}>source_ip</span> <span className={"text-zinc-600"}>-&gt;</span>{" "}
+                  <span className={"text-violet-400"}>source_ip</span> <span className={"text-zinc-400"}>-&gt;</span>{" "}
                   <span className={"text-[#F9F618]"}>"192.168.1.2"</span>
                 </p>
                 <p>
-                  <span className={"text-violet-400"}>user</span> <span className={"text-zinc-600"}>-&gt;</span>{" "}
+                  <span className={"text-violet-400"}>user</span> <span className={"text-zinc-400"}>-&gt;</span>{" "}
                   <span className={"text-blue-300"}>"alice"</span>
                 </p>
                 <p>
-                  <span className={"text-violet-400"}>method</span> <span className={"text-zinc-600"}>-&gt;</span>{" "}
+                  <span className={"text-violet-400"}>method</span> <span className={"text-zinc-400"}>-&gt;</span>{" "}
                   <span className={"text-blue-300"}>"POST"</span>
                 </p>
                 <p>
-                  <span className={"text-violet-400"}>path</span> <span className={"text-zinc-600"}>-&gt;</span>{" "}
+                  <span className={"text-violet-400"}>path</span> <span className={"text-zinc-400"}>-&gt;</span>{" "}
                   <span className={"text-blue-300"}>"/api/login"</span>
                 </p>
                 <p>
-                  <span className={"text-violet-400"}>status</span> <span className={"text-zinc-600"}>-&gt;</span>{" "}
+                  <span className={"text-violet-400"}>status</span> <span className={"text-zinc-400"}>-&gt;</span>{" "}
                   <span className={"text-[#F9F618]"}>401</span>
                 </p>
                 <p>
-                  <span className={"text-violet-400"}>format</span> <span className={"text-zinc-600"}>-&gt;</span>{" "}
+                  <span className={"text-violet-400"}>format</span> <span className={"text-zinc-400"}>-&gt;</span>{" "}
                   <span className={"text-zinc-400"}>"combined+json+syslog"</span>
                 </p>
               </div>
@@ -344,7 +347,7 @@ function LandingPage() {
 
       <section className={"relative z-10 mx-auto max-w-7xl px-6 py-24"} id={"formats"}>
         <div className={"mb-14 text-center"}>
-          <p className={"mb-3 font-mono text-xs tracking-[0.2em] text-[#F9F618] uppercase"}>Universal compatibility</p>
+          <p className={"mb-3 font-mono text-xs tracking-[0.2em] text-[#F9F618] uppercase"}>Universal Compatibility</p>
           <h2 className={"mb-4 text-4xl font-bold tracking-tight md:text-5xl"}>Every format. One parser.</h2>
           <p className={"mx-auto max-w-xl text-lg text-zinc-400"}>
             Whether your logs come from modern services or legacy systems, Logdog handles it.
@@ -360,7 +363,7 @@ function LandingPage() {
           >
             <TabsTrigger
               className={cn(
-                "rounded-md px-5 py-2 text-sm font-medium text-zinc-400 transition-all",
+                "rounded-md px-2.5 py-2 text-sm font-medium text-zinc-400 transition-all sm:px-5",
                 "data-[state=active]:bg-[#F9F618] data-[state=active]:font-semibold data-[state=active]:text-[#141414] data-[state=active]:shadow-none",
                 "hover:text-zinc-200",
               )}
@@ -371,7 +374,7 @@ function LandingPage() {
             </TabsTrigger>
             <TabsTrigger
               className={cn(
-                "rounded-md px-5 py-2 text-sm font-medium text-zinc-400 transition-all",
+                "rounded-md px-2.5 py-2 text-sm font-medium text-zinc-400 transition-all sm:px-5",
                 "data-[state=active]:bg-[#F9F618] data-[state=active]:font-semibold data-[state=active]:text-[#141414] data-[state=active]:shadow-none",
                 "hover:text-zinc-200",
               )}
@@ -382,7 +385,7 @@ function LandingPage() {
             </TabsTrigger>
             <TabsTrigger
               className={cn(
-                "rounded-md px-5 py-2 text-sm font-medium text-zinc-400 transition-all",
+                "rounded-md px-2.5 py-2 text-sm font-medium text-zinc-400 transition-all sm:px-5",
                 "data-[state=active]:bg-[#F9F618] data-[state=active]:font-semibold data-[state=active]:text-[#141414] data-[state=active]:shadow-none",
                 "hover:text-zinc-200",
               )}
@@ -409,7 +412,7 @@ function LandingPage() {
                 </pre>
               }
               subtitle={"JSON / NDJSON / CSV / Logfmt"}
-              title={"Schema-aligned from the start"}
+              title={"Schema-Aligned From the Start"}
             />
           </TabsContent>
 
@@ -429,7 +432,7 @@ function LandingPage() {
                 </pre>
               }
               subtitle={"Apache / Nginx / Syslog / W3C"}
-              title={"Pattern-extracted and normalized"}
+              title={"Pattern-Extracted and Normalized"}
             />
           </TabsContent>
 
@@ -449,7 +452,7 @@ function LandingPage() {
                 </pre>
               }
               subtitle={"Plain text / Legacy output"}
-              title={"Raw text made queryable"}
+              title={"Raw Text Made Queryable"}
             />
           </TabsContent>
         </Tabs>
@@ -464,7 +467,7 @@ function LandingPage() {
       >
         <div className={"mx-auto max-w-7xl"}>
           <div className={"mb-16 text-center"}>
-            <p className={"mb-3 font-mono text-xs tracking-[0.2em] text-[#F9F618] uppercase"}>Simple by design</p>
+            <p className={"mb-3 font-mono text-xs tracking-[0.2em] text-[#F9F618] uppercase"}>Simple by Design</p>
             <h2 className={"text-4xl font-bold tracking-tight md:text-5xl"}>
               From raw chaos to clean data
               <br />
@@ -494,7 +497,7 @@ function LandingPage() {
                   </div>
                   <h3 className={"mb-3 text-xl font-semibold"}>{title}</h3>
                   <p className={"mb-5 text-sm leading-relaxed text-zinc-400"}>{description}</p>
-                  <div className={"border-t border-zinc-800 pt-4 font-mono text-xs text-zinc-600"}>{detail}</div>
+                  <div className={"border-t border-zinc-800 pt-4 font-mono text-xs text-zinc-400"}>{detail}</div>
                 </div>
               </div>
             ))}
@@ -504,7 +507,7 @@ function LandingPage() {
 
       <section className={"relative z-10 mx-auto max-w-7xl px-6 py-24"} id={"features"}>
         <div className={"mb-16 text-center"}>
-          <p className={"mb-3 font-mono text-xs tracking-[0.2em] text-[#F9F618] uppercase"}>What you get</p>
+          <p className={"mb-3 font-mono text-xs tracking-[0.2em] text-[#F9F618] uppercase"}>What You Get</p>
           <h2 className={"mb-4 text-4xl font-bold tracking-tight md:text-5xl"}>The whole pipeline, built in.</h2>
           <p className={"mx-auto max-w-xl text-lg text-zinc-400"}>
             Logdog is not only a parser. It is the ingestion-to-insight workflow designed for operations.
@@ -539,11 +542,13 @@ function LandingPage() {
 
       <section className={"relative z-10 mx-auto max-w-4xl px-6 py-6"}>
         <div
-          className={"grid grid-cols-3 divide-x divide-zinc-800 overflow-hidden rounded-2xl border border-zinc-800"}
+          className={
+            "grid divide-zinc-800 overflow-hidden rounded-2xl border border-zinc-800 max-sm:divide-y sm:grid-cols-3 sm:divide-x"
+          }
           style={{ background: "rgba(255,255,255,0.015)" }}
         >
           {STATS.map(({ value, label }) => (
-            <div className={"p-10 text-center"} key={label}>
+            <div className={"p-6 text-center md:p-10"} key={label}>
               <div className={"mb-2 font-mono text-5xl font-black text-[#F9F618]"}>{value}</div>
               <div className={"text-sm text-zinc-400"}>{label}</div>
             </div>
@@ -559,7 +564,7 @@ function LandingPage() {
           }}
         />
         <div className={"relative"}>
-          <p className={"mb-5 font-mono text-xs tracking-[0.2em] text-[#F9F618] uppercase"}>Get started free</p>
+          <p className={"mb-5 font-mono text-xs tracking-[0.2em] text-[#F9F618] uppercase"}>Get Started Free</p>
           <h2
             className={
               "mx-auto mb-6 max-w-3xl text-4xl leading-[1.08] font-extrabold tracking-tight md:text-5xl lg:text-6xl"
@@ -578,7 +583,7 @@ function LandingPage() {
             size={"lg"}
           >
             <Link to={"/auth/new"}>
-              Start parsing free
+              Start Parsing Free
               <ArrowRight className={"size-4"} />
             </Link>
           </Button>
@@ -588,13 +593,12 @@ function LandingPage() {
       <footer className={"relative z-10 border-t border-zinc-800/80 px-6 py-10"}>
         <div className={"mx-auto flex max-w-7xl flex-col items-center justify-between gap-5 md:flex-row"}>
           <div className={"flex items-center"}>
-            <img alt="Logdog" className="h-9 w-auto dark:hidden" src="/logo.png" />
-            <img alt="Logdog" className="hidden h-9 w-auto dark:block" src="/logo-dark.png" />
+            <img alt="Logdog" className="h-9 w-auto" src="/logo-dark.png" />
           </div>
 
-          <p className={"text-xs text-zinc-600"}>© 2026 Dennise Catolos. All logs welcome.</p>
+          <p className={"text-xs text-zinc-400"}>© 2026 Dennise Catolos. All logs welcome.</p>
 
-          <div className={"flex gap-7 text-xs text-zinc-500"}>
+          <div className={"flex gap-7 text-xs text-zinc-400"}>
             <a className={"transition-colors hover:text-zinc-300"} href={"https://dennise.me/privacy"}>
               Privacy
             </a>
@@ -644,7 +648,7 @@ function FormatPanel({
             <div className={"size-2.5 rounded-full bg-zinc-700"} />
             <div className={"size-2.5 rounded-full bg-zinc-700"} />
           </div>
-          <span className={"ml-1 font-mono text-xs text-zinc-500"}>sample.log</span>
+          <span className={"ml-1 font-mono text-xs text-zinc-400"}>sample.log</span>
         </div>
         {preview}
       </div>

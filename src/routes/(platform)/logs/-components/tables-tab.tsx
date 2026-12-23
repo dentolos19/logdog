@@ -8,7 +8,9 @@ import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
+import { Spinner } from "#/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
+import { saveFile } from "#/lib/download";
 import { downloadLogFile, type LogFile, type LogProcess } from "#/lib/logs";
 import {
   formatFileSize,
@@ -89,7 +91,10 @@ export function TablesTab({ entryId, files, highlightRequest, onHighlightHandled
     onHighlightHandled();
 
     if (targetElement !== undefined) {
-      targetElement.scrollIntoView({ behavior: "smooth", block: "center" });
+      targetElement.scrollIntoView({
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "center",
+      });
       setHighlightedGroupId(matchedGroupId);
       setHighlightedTableIds(new Set(matchedTableIds));
 
@@ -112,7 +117,7 @@ export function TablesTab({ entryId, files, highlightRequest, onHighlightHandled
             <EmptyMedia variant={"icon"}>
               <DatabaseZapIcon />
             </EmptyMedia>
-            <EmptyTitle>No tables yet</EmptyTitle>
+            <EmptyTitle>No Tables Yet</EmptyTitle>
             <EmptyDescription>
               Upload log files and complete parsing processes to inspect inferred tables and columns.
             </EmptyDescription>
@@ -251,7 +256,6 @@ function TableGroupRows({
 
 function DownloadButton({ entryId, table }: { entryId: string; table: TableSummary }) {
   const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const onDownload = async () => {
     if (table.sourceFile === null) {
@@ -259,39 +263,26 @@ function DownloadButton({ entryId, table }: { entryId: string; table: TableSumma
     }
 
     setIsDownloading(true);
-    setDownloadError(null);
     try {
       const blob = await downloadLogFile(entryId, table.sourceFile.id);
-      const blobUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = blobUrl;
-      anchor.download = table.sourceFile.name;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(blobUrl);
+      saveFile(blob, table.sourceFile.name);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Download failed. Please try again.";
-      setDownloadError(message);
-      toast.error(message);
+      toast.error(error instanceof Error ? error.message : "Could not download the file.");
     } finally {
       setIsDownloading(false);
     }
   };
 
   return (
-    <>
-      <Button
-        disabled={isDownloading || table.sourceFile === null}
-        onClick={() => void onDownload()}
-        size={"sm"}
-        variant={"ghost"}
-      >
-        <DownloadIcon className={"size-4"} />
-        Download
-      </Button>
-      {downloadError !== null && <p className={"text-xs text-destructive"}>{downloadError}</p>}
-    </>
+    <Button
+      disabled={isDownloading || table.sourceFile === null}
+      onClick={() => void onDownload()}
+      size={"sm"}
+      variant={"ghost"}
+    >
+      {isDownloading ? <Spinner /> : <DownloadIcon />}
+      Download
+    </Button>
   );
 }
 

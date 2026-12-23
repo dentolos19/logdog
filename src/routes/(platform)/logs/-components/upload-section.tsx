@@ -4,7 +4,6 @@ import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
-import { Progress } from "#/components/ui/progress";
 import { Spinner } from "#/components/ui/spinner";
 import { type UploadFileOutcome, uploadLogFiles } from "#/lib/logs";
 
@@ -62,9 +61,8 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
 
       await onUploadSuccess();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Upload failed. Please try again.";
+      const message = error instanceof Error ? error.message : "Could not upload the files.";
       setUploadError(message);
-      toast.error(message);
     } finally {
       setIsUploading(false);
     }
@@ -78,6 +76,7 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
         className={[
           "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-8 text-center transition-colors",
           isDragOver ? "border-primary bg-primary/5" : "hover:bg-muted/40",
+          "outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
         ].join(" ")}
         onClick={() => fileInputRef.current?.click()}
         onDragLeave={() => setIsDragOver(false)}
@@ -94,6 +93,7 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
         }}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
             fileInputRef.current?.click();
           }
         }}
@@ -104,9 +104,9 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
           <UploadIcon className={"size-4 text-muted-foreground"} />
         </div>
         <div className={"flex flex-col gap-0.5"}>
-          <p className={"text-sm font-medium"}>Drop files here or click to browse</p>
+          <p className={"text-sm font-medium"}>Drop Files Here or Click to Browse</p>
           <p className={"text-xs text-muted-foreground"}>
-            Supports plaintext, JSON Lines, CSV, syslog, and mixed files.
+            Supports plain text, JSON Lines, CSV, syslog, and mixed files up to 25 MB in total.
           </p>
         </div>
       </div>
@@ -131,19 +131,15 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
               <FileTextIcon className={"size-4 shrink-0 text-muted-foreground"} />
               <span className={"flex-1 truncate font-mono text-sm"}>{file.name}</span>
               <span className={"shrink-0 text-xs text-muted-foreground"}>{(file.size / 1024).toFixed(1)} KB</span>
-              <button
+              <Button
                 aria-label={`Remove ${file.name}`}
-                className={
-                  "ml-1 shrink-0 rounded-sm opacity-60 hover:opacity-100 focus:ring-2 focus:ring-ring focus:outline-none"
-                }
-                onClick={(event) => {
-                  event.stopPropagation();
-                  removeFile(file.name);
-                }}
-                type={"button"}
+                disabled={isUploading}
+                onClick={() => removeFile(file.name)}
+                size={"icon-xs"}
+                variant={"ghost"}
               >
-                <XIcon className={"size-3.5"} />
-              </button>
+                <XIcon />
+              </Button>
             </li>
           ))}
         </ul>
@@ -156,12 +152,10 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
           </p>
           <Button disabled={isUploading} onClick={() => void onUpload()} size={"sm"}>
             {isUploading ? <Spinner /> : <UploadIcon />}
-            {isUploading ? "Uploading..." : "Upload and Process"}
+            {isUploading ? "Uploading…" : "Upload and Process"}
           </Button>
         </div>
       )}
-
-      {isUploading && <Progress className={"h-1.5"} value={45} />}
 
       {uploadError !== null && (
         <Alert variant={"destructive"}>
@@ -177,8 +171,8 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
           <AlertTitle>Queued for Processing</AlertTitle>
           <AlertDescription className={"flex flex-col gap-2"}>
             <span>
-              {queueOutcomes.filter((outcome) => outcome.status === "queued").length} of {queueOutcomes.length} file(s)
-              queued for processing.
+              {queueOutcomes.filter((outcome) => outcome.status === "queued").length} of {queueOutcomes.length}{" "}
+              {queueOutcomes.length === 1 ? "file" : "files"} queued for processing.
               {queueOutcomes.some((outcome) => outcome.status !== "queued") && (
                 <span className={"text-destructive"}>
                   {" "}

@@ -21,6 +21,7 @@ import { createLogGroup, listLogGroups, type LogGroup } from "#/lib/logs";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
 
 export const Route = createFileRoute("/(platform)/logs/")({
+  head: () => ({ meta: [{ title: "Logs - Logdog" }] }),
   component: LogsPage,
 });
 
@@ -39,7 +40,7 @@ function LogsPage() {
       const data = await listLogGroups();
       setGroups(data);
     } catch (error) {
-      setFetchError(error instanceof Error ? error.message : "Failed to load log groups.");
+      setFetchError(error instanceof Error ? error.message : "Could not load log groups.");
     }
   }, []);
 
@@ -51,8 +52,8 @@ function LogsPage() {
     if (!name.trim()) {
       return "Name is required.";
     }
-    if (name.trim().length > 255) {
-      return "Name must be 255 characters or less.";
+    if (name.trim().length > 200) {
+      return "Name must be 200 characters or less.";
     }
     return null;
   }, [name]);
@@ -74,28 +75,26 @@ function LogsPage() {
       toast.success("Log group created.");
       await navigate({ to: "/logs/$id", params: { id: created.id } });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to create log group.";
-      setCreateError(message);
-      toast.error(message);
+      setCreateError(error instanceof Error ? error.message : "Could not create the log group.");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const closeDialog = () => {
-    setIsDialogOpen(false);
+  const onOpenChange = (open: boolean) => {
+    setIsDialogOpen(open);
     setName("");
     setCreateError(null);
   };
 
   return (
     <div className={"flex h-full flex-col"}>
-      <Dialog onOpenChange={setIsDialogOpen} open={isDialogOpen}>
+      <Dialog onOpenChange={onOpenChange} open={isDialogOpen}>
         <PageHeader breadcrumbs={[{ label: "Logs" }]}>
           <DialogTrigger asChild>
             <Button size={"sm"}>
               <PlusIcon />
-              New
+              New Log Group
             </Button>
           </DialogTrigger>
         </PageHeader>
@@ -112,23 +111,25 @@ function LogsPage() {
                 <FieldLabel htmlFor={"log-group-name"}>Name</FieldLabel>
                 <FieldContent>
                   <Input
+                    aria-describedby={createError === null ? undefined : "log-group-name-error"}
+                    aria-invalid={createError !== null}
                     autoComplete={"off"}
                     id={"log-group-name"}
                     onChange={(event) => setName(event.target.value)}
                     placeholder={"e.g. Production API Logs"}
                     value={name}
                   />
+                  {createError !== null && <FieldError id={"log-group-name-error"}>{createError}</FieldError>}
                 </FieldContent>
               </Field>
 
-              {createError !== null && <FieldError>{createError}</FieldError>}
-
               <div className={"flex justify-end gap-2"}>
-                <Button onClick={closeDialog} type={"button"} variant={"outline"}>
+                <Button onClick={() => onOpenChange(false)} type={"button"} variant={"outline"}>
                   Cancel
                 </Button>
                 <Button disabled={isSubmitting} type={"submit"}>
-                  {isSubmitting ? <Spinner /> : "Create"}
+                  {isSubmitting && <Spinner />}
+                  Create
                 </Button>
               </div>
             </FieldGroup>
@@ -136,7 +137,7 @@ function LogsPage() {
         </DialogContent>
       </Dialog>
 
-      <main className={"flex flex-1 flex-col overflow-auto p-6"}>
+      <div className={"flex flex-1 flex-col p-4 md:p-6"}>
         {groups === null && fetchError === null && (
           <div className={"flex flex-col gap-2"}>
             {[1, 2, 3].map((index) => (
@@ -159,7 +160,7 @@ function LogsPage() {
           <div className={"flex flex-col items-center gap-4 py-12 text-center"}>
             <p className={"text-sm text-destructive"}>{fetchError}</p>
             <Button onClick={() => void fetchGroups()} size={"sm"} variant={"outline"}>
-              Try again
+              Try Again
             </Button>
           </div>
         )}
@@ -170,10 +171,10 @@ function LogsPage() {
               <EmptyMedia variant={"icon"}>
                 <ScrollTextIcon />
               </EmptyMedia>
-              <EmptyTitle>No log groups yet</EmptyTitle>
+              <EmptyTitle>No Log Groups Yet</EmptyTitle>
               <EmptyDescription>Create a log group to start organizing and analyzing your log files.</EmptyDescription>
             </EmptyHeader>
-            <Button onClick={() => setIsDialogOpen(true)}>
+            <Button onClick={() => onOpenChange(true)}>
               <PlusIcon />
               New Log Group
             </Button>
@@ -190,7 +191,7 @@ function LogsPage() {
                 to={"/logs/$id"}
               >
                 <div className={"flex min-w-0 flex-col gap-0.5"}>
-                  <span className={"text-sm font-medium"}>{group.name}</span>
+                  <span className={"truncate text-sm font-medium"}>{group.name}</span>
                   <span className={"text-xs text-muted-foreground"}>
                     {new Date(group.created_at).toLocaleDateString("en-US", {
                       month: "short",
@@ -199,7 +200,7 @@ function LogsPage() {
                     })}
                   </span>
                 </div>
-                <div className={"ml-auto flex items-center gap-3 text-xs text-muted-foreground tabular-nums"}>
+                <div className={"ml-auto flex shrink-0 items-center gap-3 text-xs text-muted-foreground tabular-nums"}>
                   <span>
                     {group.file_count} file{group.file_count !== 1 ? "s" : ""}
                   </span>
@@ -212,7 +213,7 @@ function LogsPage() {
             ))}
           </div>
         )}
-      </main>
+      </div>
     </div>
   );
 }

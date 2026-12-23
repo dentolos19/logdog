@@ -240,18 +240,20 @@ function DataTablePagination<TData extends RowData>({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between px-2">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       {children}
-      <div className="flex items-center space-x-6 lg:space-x-8">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 lg:gap-x-8">
         <div className="flex items-center space-x-2">
-          <p className="text-sm font-medium">Rows per page</p>
+          <p className="text-sm font-medium" id="rows-per-page">
+            Rows per Page
+          </p>
           <Select
             onValueChange={(value) => {
               table.setPageSize(Number(value));
             }}
             value={`${table.store.state.pagination.pageSize}`}
           >
-            <SelectTrigger className="h-8 w-[70px]">
+            <SelectTrigger aria-labelledby="rows-per-page" className="h-8 w-[70px]">
               <SelectValue placeholder={table.store.state.pagination.pageSize} />
             </SelectTrigger>
             <SelectContent side="top">
@@ -264,7 +266,7 @@ function DataTablePagination<TData extends RowData>({
           </Select>
         </div>
         <div className="flex w-[100px] items-center justify-center text-sm font-medium">
-          Page {table.store.state.pagination.pageIndex + 1} of {table.getPageCount()}
+          Page {table.store.state.pagination.pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
         </div>
         <div className="flex items-center space-x-2">
           <Button
@@ -274,7 +276,7 @@ function DataTablePagination<TData extends RowData>({
             size="icon"
             variant="outline"
           >
-            <span className="sr-only">Go to first page</span>
+            <span className="sr-only">First Page</span>
             <ChevronsLeftIcon />
           </Button>
           <Button
@@ -284,7 +286,7 @@ function DataTablePagination<TData extends RowData>({
             size="icon"
             variant="outline"
           >
-            <span className="sr-only">Go to previous page</span>
+            <span className="sr-only">Previous Page</span>
             <ChevronLeftIcon />
           </Button>
           <Button
@@ -294,7 +296,7 @@ function DataTablePagination<TData extends RowData>({
             size="icon"
             variant="outline"
           >
-            <span className="sr-only">Go to next page</span>
+            <span className="sr-only">Next Page</span>
             <ChevronRightIcon />
           </Button>
           <Button
@@ -304,7 +306,7 @@ function DataTablePagination<TData extends RowData>({
             size="icon"
             variant="outline"
           >
-            <span className="sr-only">Go to last page</span>
+            <span className="sr-only">Last Page</span>
             <ChevronsRightIcon />
           </Button>
         </div>

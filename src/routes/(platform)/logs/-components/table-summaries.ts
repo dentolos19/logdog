@@ -21,10 +21,16 @@ export function inferTablesFromProcesses(files: LogFile[], processes: LogProcess
   const fileById = new Map<string, LogFile>(files.map((file) => [file.id, file]));
   const tableMap = new Map<string, TableSummary>();
 
+  const parsedFileIds = new Set<string>();
+
   for (const process of processes) {
     const result = asRecord(process.result);
-    if (result === null) {
+    // The newest process comes first, and parsing a file again replaces its tables.
+    if (result === null || (process.file_id !== null && parsedFileIds.has(process.file_id))) {
       continue;
+    }
+    if (process.file_id !== null) {
+      parsedFileIds.add(process.file_id);
     }
 
     const generatedTables = asArray(result.table_definitions);
@@ -51,6 +57,7 @@ export function inferTablesFromProcesses(files: LogFile[], processes: LogProcess
       });
 
       const recordRows = recordsByTable ? asArray(recordsByTable[tableName]) : [];
+      const rowCount = getRowCount(result, tableName);
       const rows = recordRows.map((row) => asRecord(row)).filter((row): row is Record<string, unknown> => row !== null);
 
       const sourceFileByProcess = process.file_id !== null ? (fileById.get(process.file_id) ?? null) : null;
@@ -62,7 +69,7 @@ export function inferTablesFromProcesses(files: LogFile[], processes: LogProcess
         tableMap.set(tableName, {
           id: tableName,
           name: displayName,
-          rowCount: recordRows.length,
+          rowCount,
           columns,
           rows,
           sourceFile: nextSourceFile,
@@ -78,7 +85,7 @@ export function inferTablesFromProcesses(files: LogFile[], processes: LogProcess
       tableMap.set(tableName, {
         ...existing,
         name: existing.name === "unknown_table" ? displayName : existing.name,
-        rowCount: existing.rowCount + recordRows.length,
+        rowCount: existing.rowCount + rowCount,
         columns: [...columnsByName.values()],
         rows: [...existing.rows, ...rows],
         sourceFile: existing.sourceFile?.id === nextSourceFile?.id ? existing.sourceFile : null,
@@ -91,6 +98,12 @@ export function inferTablesFromProcesses(files: LogFile[], processes: LogProcess
     const rightLabel = getTableDisplayName(rightTable).toLowerCase();
     return leftLabel.localeCompare(rightLabel);
   });
+}
+
+/** How many rows a table has. `records` holds only a sample, so the count comes from the diagnostics. */
+export function getRowCount(result: Record<string, unknown> | null, tableName: string) {
+  const count = asRecord(asRecord(result?.diagnostics)?.row_counts)?.[tableName];
+  return typeof count === "number" ? count : asArray(asRecord(result?.records)?.[tableName]).length;
 }
 
 export function getTableDisplayName(table: TableSummary) {

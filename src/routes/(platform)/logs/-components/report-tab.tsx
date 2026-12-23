@@ -74,7 +74,7 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
       const data = await getLogReport(logGroupId);
       setReport(data);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to load report.";
+      const message = err instanceof Error ? err.message : "Could not load the report.";
       setError(message);
     } finally {
       setLoadingReport(false);
@@ -104,7 +104,7 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
       setReport(data);
       toast.success("Report generated.");
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to generate report.";
+      const message = err instanceof Error ? err.message : "Could not generate the report.";
       toast.error(message);
     } finally {
       setGenerating(false);
@@ -171,7 +171,7 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
         });
         toast.success(`Summary generated for "${displayName}".`);
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Failed to generate table summary.";
+        const message = err instanceof Error ? err.message : "Could not generate the summary.";
         toast.error(message);
         setTableReports((prev) => {
           const next = new Map(prev);
@@ -195,19 +195,19 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
   const statCards = useMemo(() => {
     if (!stats) return [];
     return [
-      { title: "Files", value: stats.file_count, description: "Uploaded log files", icon: FileIcon },
-      { title: "Tables", value: stats.table_count, description: "Parsed data tables", icon: TableIcon },
-      { title: "Processes", value: stats.process_count, description: "Total processing runs", icon: DatabaseZapIcon },
+      { title: "Files", value: stats.file_count, description: "Uploaded log files.", icon: FileIcon },
+      { title: "Tables", value: stats.table_count, description: "Parsed data tables.", icon: TableIcon },
+      { title: "Processes", value: stats.process_count, description: "Total processing runs.", icon: DatabaseZapIcon },
       {
         title: "Total Rows",
         value: stats.total_rows.toLocaleString(),
-        description: "Across all tables",
+        description: "Across all tables.",
         icon: RowsIcon,
       },
       {
         title: "Confidence",
         value: stats.parser_confidence != null ? `${Math.round(stats.parser_confidence * 100)}%` : "—",
-        description: "Avg parser confidence",
+        description: "Average parser confidence.",
         icon: GaugeIcon,
       },
     ];
@@ -235,8 +235,13 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
     return (
       <Alert className={"border-destructive/30"} variant={"destructive"}>
         <AlertTriangleIcon className={"size-4"} />
-        <AlertTitle>Error Loading Report</AlertTitle>
-        <AlertDescription>{error}</AlertDescription>
+        <AlertTitle>Could Not Load the Report</AlertTitle>
+        <AlertDescription className={"flex flex-col items-start gap-3"}>
+          {error}
+          <Button onClick={() => void fetchReport()} size={"sm"} variant={"outline"}>
+            Try Again
+          </Button>
+        </AlertDescription>
       </Alert>
     );
   }
@@ -276,7 +281,7 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
             </div>
             <Button className={"mt-2"} disabled={generating} onClick={() => void handleGenerate()}>
               {generating ? <Spinner className={"size-4"} /> : <SparklesIcon className={"size-4"} />}
-              {generating ? "Generating..." : "Generate Report"}
+              {generating ? "Generating…" : "Generate Report"}
             </Button>
           </CardContent>
         </Card>
@@ -464,7 +469,7 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
           <p className={"text-xs text-muted-foreground"}>Run the analysis again with fresh data.</p>
           <Button disabled={generating} onClick={() => void handleGenerate()} size={"sm"} variant={"outline"}>
             {generating ? <Spinner className={"size-3"} /> : <RefreshCwIcon />}
-            {generating ? "Generating..." : "Regenerate Report"}
+            {generating ? "Generating…" : "Regenerate Report"}
           </Button>
         </div>
       </div>
@@ -507,7 +512,7 @@ function PerTableReportsGrid({
             <TableIcon className={"size-5 text-muted-foreground"} />
           </div>
           <div className={"text-center"}>
-            <p className={"text-sm font-medium"}>No tables available</p>
+            <p className={"text-sm font-medium"}>No Tables Yet</p>
             <p className={"text-xs text-muted-foreground"}>Upload and parse log files to generate per-table reports.</p>
           </div>
         </CardContent>
@@ -624,7 +629,7 @@ function PerTableReportsGrid({
                       variant={"ghost"}
                     >
                       {generating ? <Spinner className={"size-3"} /> : <RefreshCwIcon />}
-                      {generating ? "Regenerating..." : "Regenerate"}
+                      {generating ? "Regenerating…" : "Regenerate"}
                     </Button>
                   </div>
                 </>
@@ -638,7 +643,7 @@ function PerTableReportsGrid({
                     size={"sm"}
                   >
                     {generating ? <Spinner className={"size-3"} /> : <SparklesIcon className={"size-3"} />}
-                    {generating ? "Generating..." : "Generate Summary"}
+                    {generating ? "Generating…" : "Generate Summary"}
                   </Button>
                 </div>
               )}

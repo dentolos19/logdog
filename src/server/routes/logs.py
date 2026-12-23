@@ -996,13 +996,13 @@ def upload_log_files(
         if len(file_data) > _MAX_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail=f"File '{filename}' exceeds the {_MAX_UPLOAD_BYTES} byte upload limit.",
+                detail=f"File '{filename}' is larger than {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
             )
         total_bytes += len(file_data)
         if total_bytes > _MAX_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail=f"Upload exceeds the {_MAX_UPLOAD_BYTES} byte total limit.",
+                detail=f"The files are larger than {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB in total.",
             )
         uploads.append((filename, content_type, file_data))
 

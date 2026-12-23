@@ -14,7 +14,7 @@ import {
   SparklesIcon,
   TableIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
@@ -36,8 +36,10 @@ import {
 } from "#/components/ui/dropdown-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
 import { Input } from "#/components/ui/input";
+import { Label } from "#/components/ui/label";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Spinner } from "#/components/ui/spinner";
+import { saveFile } from "#/lib/download";
 import {
   downloadFilteredTable,
   downloadLogFile,
@@ -63,6 +65,7 @@ import {
 } from "#/routes/(platform)/logs/-components/table-summaries";
 
 export const Route = createFileRoute("/(platform)/logs/$id/$tableId")({
+  head: () => ({ meta: [{ title: "Table - Logdog" }] }),
   component: LogTablePage,
 });
 
@@ -91,7 +94,7 @@ function LogTablePage() {
       const nextGroup = await getLogGroup(id);
       setGroup(nextGroup);
     } catch (error) {
-      setEntryError(error instanceof Error ? error.message : "Failed to load log group.");
+      setEntryError(error instanceof Error ? error.message : "Could not load the log group.");
     } finally {
       setEntryLoading(false);
     }
@@ -104,7 +107,7 @@ function LogTablePage() {
       const nextFiles = await listLogFiles(id);
       setFiles(nextFiles);
     } catch (error) {
-      setFilesError(error instanceof Error ? error.message : "Failed to load files.");
+      setFilesError(error instanceof Error ? error.message : "Could not load the files.");
     } finally {
       setFilesLoading(false);
     }
@@ -117,7 +120,7 @@ function LogTablePage() {
       const nextProcesses = await listLogProcesses(id);
       setProcesses(nextProcesses);
     } catch (error) {
-      setProcessesError(error instanceof Error ? error.message : "Failed to load table data.");
+      setProcessesError(error instanceof Error ? error.message : "Could not load the table data.");
     } finally {
       setProcessesLoading(false);
     }
@@ -157,17 +160,9 @@ function LogTablePage() {
           filename = `${table.name}.xlsx`;
         }
 
-        const blobUrl = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = blobUrl;
-        anchor.download = filename;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        URL.revokeObjectURL(blobUrl);
+        saveFile(blob, filename);
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Download failed. Please try again.";
-        toast.error(message);
+        toast.error(error instanceof Error ? error.message : "Could not download the table.");
       } finally {
         setDownloadingFormat(null);
       }
@@ -177,25 +172,6 @@ function LogTablePage() {
 
   const hasLoadingState = entryLoading || filesLoading || processesLoading;
   const hasRequestError = entryError !== null || filesError !== null || processesError !== null;
-
-  const mainRef = useRef<HTMLDivElement>(null);
-  const [mainWidth, setMainWidth] = useState<number | null>(null);
-
-  useEffect(() => {
-    const element = mainRef.current;
-    if (element === null) {
-      return;
-    }
-
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry !== undefined) {
-        setMainWidth(entry.contentRect.width);
-      }
-    });
-
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
 
   return (
     <div className={"flex h-full flex-col"}>
@@ -216,7 +192,7 @@ function LogTablePage() {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
-                  aria-label={"Download table"}
+                  aria-label={"Download Table"}
                   disabled={downloadingFormat !== null}
                   size={"icon-sm"}
                   variant={"ghost"}
@@ -242,7 +218,7 @@ function LogTablePage() {
               </DropdownMenuContent>
             </DropdownMenu>
             <Button
-              aria-label={"Show table details"}
+              aria-label={"Show Table Details"}
               onClick={() => setIsDetailsOpen(true)}
               size={"icon-sm"}
               variant={"ghost"}
@@ -253,7 +229,7 @@ function LogTablePage() {
         )}
       </PageHeader>
 
-      <main className={"flex min-w-0 flex-1 flex-col gap-4 p-4"} ref={mainRef}>
+      <div className={"flex min-w-0 flex-1 flex-col gap-4 p-4"}>
         {hasLoadingState && (
           <div className={"flex flex-col gap-3"}>
             <Skeleton className={"h-24 w-full rounded-lg"} />
@@ -265,19 +241,19 @@ function LogTablePage() {
           <div className={"flex flex-col gap-2"}>
             {entryError !== null && (
               <Alert variant={"destructive"}>
-                <AlertTitle>Failed to load log group</AlertTitle>
+                <AlertTitle>Could Not Load the Log Group</AlertTitle>
                 <AlertDescription>{entryError}</AlertDescription>
               </Alert>
             )}
             {filesError !== null && (
               <Alert variant={"destructive"}>
-                <AlertTitle>Failed to load files</AlertTitle>
+                <AlertTitle>Could Not Load the Files</AlertTitle>
                 <AlertDescription>{filesError}</AlertDescription>
               </Alert>
             )}
             {processesError !== null && (
               <Alert variant={"destructive"}>
-                <AlertTitle>Failed to load table data</AlertTitle>
+                <AlertTitle>Could Not Load the Table Data</AlertTitle>
                 <AlertDescription>{processesError}</AlertDescription>
               </Alert>
             )}
@@ -286,7 +262,7 @@ function LogTablePage() {
               size={"sm"}
               variant={"outline"}
             >
-              Try again
+              Try Again
             </Button>
           </div>
         )}
@@ -297,19 +273,19 @@ function LogTablePage() {
               <EmptyMedia variant={"icon"}>
                 <TableIcon />
               </EmptyMedia>
-              <EmptyTitle>Table not found</EmptyTitle>
+              <EmptyTitle>Table Not Found</EmptyTitle>
               <EmptyDescription>The selected table is no longer available for this log group.</EmptyDescription>
             </EmptyHeader>
             <Button asChild size={"sm"} variant={"outline"}>
               <Link params={{ id }} to={"/logs/$id"}>
-                Back to data tab
+                Back to Log Group
               </Link>
             </Button>
           </Empty>
         )}
 
         {!hasLoadingState && !hasRequestError && table !== null && (
-          <div style={mainWidth !== null ? { maxWidth: `${mainWidth}px` } : undefined}>
+          <div className={"min-w-0"}>
             <section className={"flex flex-col gap-3 rounded-md border p-4"}>
               <div className={"flex items-start gap-3"}>
                 <FileTextIcon className={"mt-0.5 size-4 shrink-0 text-muted-foreground"} />
@@ -352,7 +328,7 @@ function LogTablePage() {
             {isDetailsOpen && <TableDetailsDialog onClose={() => setIsDetailsOpen(false)} table={table} />}
           </div>
         )}
-      </main>
+      </div>
     </div>
   );
 }
@@ -392,7 +368,7 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
       setSummary(result);
       setIsOpen(true);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to generate summary.";
+      const message = err instanceof Error ? err.message : "Could not generate the summary.";
       setError(message);
     } finally {
       setIsGenerating(false);
@@ -448,7 +424,7 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
         <p className={"text-xs text-destructive"}>{error}</p>
         <Button disabled={isGenerating} onClick={handleRegenerate} size={"sm"} variant={"outline"}>
           {isGenerating ? <Spinner className={"size-3"} /> : <RefreshCwIcon />}
-          Retry
+          Try Again
         </Button>
       </div>
     );
@@ -482,7 +458,7 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
           disabled={isGenerating}
           onClick={handleRegenerate}
           size={"icon-sm"}
-          title={"Regenerate summary"}
+          aria-label={"Regenerate Summary"}
           type={"button"}
           variant={"ghost"}
         >
@@ -500,10 +476,10 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
           {/* Key observations */}
           {summary.key_observations.length > 0 && (
             <div className={"flex flex-col gap-1.5"}>
-              <h4 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
+              <h3 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
                 <SparklesIcon className={"size-3"} />
                 Key Observations
-              </h4>
+              </h3>
               <ul className={"flex list-disc flex-col gap-1 pl-5 text-sm"}>
                 {summary.key_observations.map((obs, index) => (
                   <li key={index}>{obs}</li>
@@ -515,10 +491,10 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
           {/* Errors / Anomalies */}
           {summary.errors_or_anomalies.length > 0 && (
             <div className={"flex flex-col gap-1.5"}>
-              <h4 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
+              <h3 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
                 <AlertTriangleIcon className={"size-3"} />
                 Errors &amp; Anomalies
-              </h4>
+              </h3>
               <ul className={"flex list-disc flex-col gap-1 pl-5 text-sm text-destructive"}>
                 {summary.errors_or_anomalies.map((item, index) => (
                   <li key={index}>{item}</li>
@@ -530,10 +506,10 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
           {/* Next actions */}
           {summary.next_actions.length > 0 && (
             <div className={"flex flex-col gap-1.5"}>
-              <h4 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
+              <h3 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
                 <LightbulbIcon className={"size-3"} />
                 Next Actions
-              </h4>
+              </h3>
               <ul className={"flex list-disc flex-col gap-1 pl-5 text-sm"}>
                 {summary.next_actions.map((action, index) => (
                   <li key={index}>{action}</li>
@@ -669,17 +645,9 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
           timestamp_to: timestampTo === "" ? undefined : timestampTo,
         });
         const filename = `${table.name}.filtered.${format}`;
-        const blobUrl = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = blobUrl;
-        anchor.download = filename;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-        URL.revokeObjectURL(blobUrl);
+        saveFile(blob, filename);
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Failed to export filtered rows.";
-        toast.error(message);
+        toast.error(error instanceof Error ? error.message : "Could not export the filtered rows.");
       } finally {
         setIsExportingFiltered(false);
       }
@@ -704,7 +672,7 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
             }
             onClick={() =>
               setCellPreview({
-                title: `${key} · row ${row.index + 1}`,
+                title: `${key} · Row ${row.index + 1}`,
                 value,
               })
             }
@@ -729,10 +697,8 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
           <EmptyMedia variant={"icon"}>
             <TableIcon />
           </EmptyMedia>
-          <EmptyTitle>No table rows available</EmptyTitle>
-          <EmptyDescription>
-            This table currently has no persisted rows from available process outputs.
-          </EmptyDescription>
+          <EmptyTitle>No Rows</EmptyTitle>
+          <EmptyDescription>This table has no rows.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -742,38 +708,53 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
     <>
       <div className={"my-2 flex w-full flex-wrap items-center gap-2 rounded-md border p-2"}>
         <Input
-          className={"h-8 w-56"}
+          aria-label={"Search Table"}
+          className={"h-8 w-full sm:w-56"}
           onChange={(event) => setSearchText(event.target.value)}
-          placeholder={"Search table..."}
+          placeholder={"Search Table"}
+          type={"search"}
           value={searchText}
         />
 
         {filterableFieldKeys.map((fieldKey) => (
           <Input
-            className={"h-8 w-40"}
+            aria-label={`Filter by ${fieldKey}`}
+            className={"h-8 w-full sm:w-40"}
             key={fieldKey}
             onChange={(event) => onChangeFieldFilter(fieldKey, event.target.value)}
-            placeholder={`Filter ${fieldKey}`}
+            placeholder={`Filter by ${fieldKey}`}
             value={fieldFilters[fieldKey] ?? ""}
           />
         ))}
 
-        <Input
-          className={"h-8 w-52"}
-          onChange={(event) => setTimestampFrom(event.target.value)}
-          type={"datetime-local"}
-          value={timestampFrom}
-        />
-        <Input
-          className={"h-8 w-52"}
-          onChange={(event) => setTimestampTo(event.target.value)}
-          type={"datetime-local"}
-          value={timestampTo}
-        />
+        <Label className={"w-full sm:w-auto"}>
+          From
+          <Input
+            className={"h-8 sm:w-52"}
+            onChange={(event) => setTimestampFrom(event.target.value)}
+            type={"datetime-local"}
+            value={timestampFrom}
+          />
+        </Label>
+        <Label className={"w-full sm:w-auto"}>
+          To
+          <Input
+            className={"h-8 sm:w-52"}
+            onChange={(event) => setTimestampTo(event.target.value)}
+            type={"datetime-local"}
+            value={timestampTo}
+          />
+        </Label>
 
         <Badge className={"ml-auto"} variant={"secondary"}>
           {filteredRows.length.toLocaleString()} of {table.rows.length.toLocaleString()} rows
         </Badge>
+        {table.rowCount > table.rows.length && (
+          <p className={"w-full text-xs text-muted-foreground"}>
+            This page shows the first {table.rows.length.toLocaleString()} of {table.rowCount.toLocaleString()} rows.
+            Downloads and exports include every row.
+          </p>
+        )}
       </div>
 
       <DataTable
@@ -829,7 +810,7 @@ function CellValuePreviewDialog({ onClose, title, value }: { onClose: () => void
     >
       <DialogContent className={"flex max-h-[90vh] flex-col overflow-hidden sm:max-w-3xl"}>
         <DialogHeader className={"shrink-0"}>
-          <DialogTitle>Cell value</DialogTitle>
+          <DialogTitle>Cell Value</DialogTitle>
           <DialogDescription>{title}</DialogDescription>
         </DialogHeader>
 
@@ -993,8 +974,15 @@ function getDefaultColumnVisibility(columnKeys: string[], rows: Record<string, u
   const visibility: ColumnVisibilityState = {};
 
   for (const key of columnKeys) {
-    if (isDefaultHiddenColumn(key) || isAllNullColumn(key, rows)) {
+    if (isDefaultHiddenColumn(key) || isEmptyColumn(key, rows)) {
       visibility[key] = false;
+    }
+  }
+
+  // A log without fields of its own would otherwise show as blank rows.
+  if (columnKeys.every((key) => visibility[key] === false)) {
+    for (const key of ["message", "raw"]) {
+      if (columnKeys.includes(key) && !isEmptyColumn(key, rows)) visibility[key] = true;
     }
   }
 
@@ -1013,12 +1001,12 @@ function isDefaultHiddenColumn(key: string) {
   );
 }
 
-function isAllNullColumn(key: string, rows: Record<string, unknown>[]) {
+function isEmptyColumn(key: string, rows: Record<string, unknown>[]) {
   if (rows.length === 0) {
     return false;
   }
 
-  return rows.every((row) => row[key] === null || row[key] === undefined);
+  return rows.every((row) => row[key] === null || row[key] === undefined || row[key] === "");
 }
 
 function getPreviewableJsonValue(value: unknown) {
@@ -1073,15 +1061,15 @@ function getJsonValueClassName(value: unknown) {
   }
 
   if (typeof value === "string") {
-    return "text-blue-600";
+    return "text-blue-400";
   }
 
   if (typeof value === "number") {
-    return "text-violet-600";
+    return "text-violet-400";
   }
 
   if (typeof value === "boolean") {
-    return "text-emerald-600";
+    return "text-emerald-400";
   }
 
   return "text-muted-foreground";

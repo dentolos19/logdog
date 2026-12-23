@@ -1,4 +1,4 @@
-import { $fetch } from "#/lib/auth";
+import { $fetch, assertOk, parseJsonResponse } from "#/lib/auth";
 
 export type LogGroup = {
   id: string;
@@ -167,15 +167,6 @@ type CreateProcessPayload = {
   file_ids?: string[];
 };
 
-async function parseJsonResponse<T>(response: Response) {
-  if (!response.ok) {
-    const payload = await response.text();
-    throw new Error(`Request failed (${response.status}): ${payload}`);
-  }
-
-  return (await response.json()) as T;
-}
-
 export async function listLogGroups() {
   const response = await $fetch("/logs");
   return parseJsonResponse<LogGroup[]>(response);
@@ -243,31 +234,19 @@ export async function listLogFiles(groupId: string) {
 
 export async function downloadLogFile(groupId: string, fileId: string) {
   const response = await $fetch(`/logs/${groupId}/files/${fileId}/download`);
-  if (!response.ok) {
-    const payload = await response.text();
-    throw new Error(`Request failed (${response.status}): ${payload}`);
-  }
-
+  await assertOk(response);
   return response.blob();
 }
 
 export async function downloadTableCsv(groupId: string, tableName: string) {
   const response = await $fetch(`/logs/${groupId}/tables/${encodeURIComponent(tableName)}/download/csv`);
-  if (!response.ok) {
-    const payload = await response.text();
-    throw new Error(`Request failed (${response.status}): ${payload}`);
-  }
-
+  await assertOk(response);
   return response.blob();
 }
 
 export async function downloadTableXlsx(groupId: string, tableName: string) {
   const response = await $fetch(`/logs/${groupId}/tables/${encodeURIComponent(tableName)}/download/xlsx`);
-  if (!response.ok) {
-    const payload = await response.text();
-    throw new Error(`Request failed (${response.status}): ${payload}`);
-  }
-
+  await assertOk(response);
   return response.blob();
 }
 
@@ -279,11 +258,7 @@ export async function downloadFilteredTable(groupId: string, tableName: string, 
     },
     body: JSON.stringify(payload),
   });
-  if (!response.ok) {
-    const rawPayload = await response.text();
-    throw new Error(`Request failed (${response.status}): ${rawPayload}`);
-  }
-
+  await assertOk(response);
   return response.blob();
 }
 
@@ -329,10 +304,7 @@ export async function downloadWorkbookReport(entryId: string) {
   const response = await $fetch(`/logs/${entryId}/workbook-report`, {
     method: "POST",
   });
-  if (!response.ok) {
-    const payload = await response.text();
-    throw new Error(`Request failed (${response.status}): ${payload}`);
-  }
+  await assertOk(response);
   return response.blob();
 }
 

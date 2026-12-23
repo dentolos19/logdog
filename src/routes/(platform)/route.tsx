@@ -48,9 +48,9 @@ function PlatformInner() {
       return (
         <Fragment key={`${item.label}-${index}`}>
           {index > 0 && <BreadcrumbSeparator />}
-          <BreadcrumbItem>
+          <BreadcrumbItem className={isLast ? "min-w-0" : "shrink-0"}>
             {isLast || !item.href ? (
-              <BreadcrumbPage>{item.label}</BreadcrumbPage>
+              <BreadcrumbPage className={"truncate"}>{item.label}</BreadcrumbPage>
             ) : (
               <BreadcrumbLink asChild>
                 <Link to={item.href}>{item.label}</Link>
@@ -71,12 +71,14 @@ function PlatformInner() {
           {isLoading ? (
             <Skeleton className={"h-4 w-48"} />
           ) : breadcrumbs.length > 0 ? (
-            <Breadcrumb>
-              <BreadcrumbList>{breadcrumbNodes}</BreadcrumbList>
+            <Breadcrumb className={"min-w-0"}>
+              <BreadcrumbList className={"flex-nowrap"}>{breadcrumbNodes}</BreadcrumbList>
             </Breadcrumb>
           ) : null}
-          <div className={"ml-auto flex items-center gap-2"} ref={setActionsContainer} />
+          <div className={"ml-auto flex shrink-0 items-center gap-2"} ref={setActionsContainer} />
         </header>
+
+        {breadcrumbs.length > 0 && <h1 className={"sr-only"}>{breadcrumbs.at(-1)?.label}</h1>}
 
         <ScrollArea className={"h-[calc(100dvh-3rem)] w-full min-w-0 overflow-x-hidden"}>
           <Outlet />
