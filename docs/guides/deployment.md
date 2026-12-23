@@ -36,7 +36,7 @@ The [Alchemy Drift workflow](../../.github/workflows/drift.yml) runs every Satur
 
 ## Bot Protection And Limits
 
-Registration requires a Cloudflare Turnstile token, and sign-in, registration, and the AI chat have rate limits, all enforced in the Worker. `production` creates the Turnstile widget; every other stage uses Cloudflare's always-pass test keys, so `just start` needs no setup. See [decision 0005](../decisions/0005-protect-data-and-public-endpoints.md).
+Registration requires a Cloudflare Turnstile token, and sign-in, registration, AI requests, parse jobs, and SQL queries have rate limits, all enforced in the Worker before a request reaches the container. The Worker also rejects bodies over 26 MB for uploads and 10 MB for everything else. A limiter that fails lets the request through. `production` creates the Turnstile widget; every other stage uses Cloudflare's always-pass test keys, so `just start` needs no setup. See [decision 0005](../decisions/0005-protect-data-and-public-endpoints.md).
 
 ## Runtime Configuration
 

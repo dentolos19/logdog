@@ -2,11 +2,13 @@ import { expect, test } from "bun:test";
 
 import {
   accessTokenUser,
+  decodePath,
+  limitBody,
   limitChat,
-  type Limiter,
   type ProtectionEnv,
   protectRequest,
-} from "../src/lib/protection.server";
+} from "#/lib/protection.server";
+import type { Limiter } from "#/lib/rate-limit.server";
 
 const SECRET = "test-secret-key-with-enough-length";
 
@@ -27,6 +29,8 @@ function environment(allowed = 2) {
     THROTTLE_SIGN_IN: limiter(allowed),
     THROTTLE_REGISTER: limiter(allowed),
     THROTTLE_CHAT: limiter(allowed),
+    PARSE_LIMIT: limiter(allowed),
+    QUERY_LIMIT: limiter(allowed),
     TURNSTILE_SECRET: "turnstile-secret",
     SECRET_KEY: SECRET,
   } satisfies ProtectionEnv;
@@ -130,24 +134,67 @@ test("the original request body survives the Turnstile check", async () => {
   expect(await request.json()).toEqual({ email: "a@b.co", turnstile_token: "good" });
 });
 
-test("the server's chat route is limited per user and shares the chat limit", async () => {
-  const env = environment(1);
+test("AI, parse, and query routes are limited per user", async () => {
   const bearer = await token({ sub: "user-1", type: "access", exp: inOneHour() });
-  const chat = (authorization?: string) =>
+  const send = (env: ProtectionEnv, path: string, authorization: string) =>
     protectRequest(
-      new Request("https://logdog.test/api/logs/group-1/chat", {
+      new Request(`https://logdog.test/api${path}`, {
         method: "POST",
-        headers: authorization ? { authorization } : {},
+        headers: { authorization, "cf-connecting-ip": "203.0.113.7" },
       }),
-      "/logs/group-1/chat",
+      path,
       env,
     );
-  expect(await chat(`Bearer ${bearer}`)).toBeUndefined();
-  expect((await chat(`Bearer ${bearer}`))?.status).toBe(429);
-  // Without a valid token the container answers 401 and nothing is spent.
-  expect(await chat()).toBeUndefined();
-  expect(await chat("Bearer forged")).toBeUndefined();
-  expect(env.THROTTLE_CHAT.keys).toEqual(["user-1", "user-1"]);
+  const routes = {
+    "/logs/group-1/chat": "THROTTLE_CHAT",
+    "/logs/group-1/insights": "THROTTLE_CHAT",
+    "/logs/group-1/tables/events/summarize": "THROTTLE_CHAT",
+    "/logs/group-1/files/upload": "PARSE_LIMIT",
+    "/logs/group-1/processes": "PARSE_LIMIT",
+    "/logs/group-1/query": "QUERY_LIMIT",
+  } as const;
+  for (const [path, name] of Object.entries(routes)) {
+    const env = environment(1);
+    expect(await send(env, path, `Bearer ${bearer}`)).toBeUndefined();
+    expect((await send(env, path, `Bearer ${bearer}`))?.status).toBe(429);
+    // Python ignores the stray character in the signature, so the request still has to count.
+    expect(await send(env, path, `Bearer ${bearer}!`)).toBeUndefined();
+    expect((await send(env, path, `Bearer ${bearer}!`))?.status).toBe(429);
+    expect(env[name].keys).toEqual(["user-1", "user-1", "203.0.113.7", "203.0.113.7"]);
+  }
+});
+
+test("a limiter that fails does not block the request", async () => {
+  const failing: Limiter = {
+    limit: async () => {
+      throw new Error("offline");
+    },
+  };
+  const env = { ...environment(), THROTTLE_SIGN_IN: failing };
+  expect(await protectRequest(post("/auth/login", {}), "/auth/login", env)).toBeUndefined();
+});
+
+test("paths are checked as the server decodes them", () => {
+  expect(decodePath("/auth/%6Cogin")).toBe("/auth/login");
+  expect(decodePath("/logs/a/ch%61t")).toBe("/logs/a/chat");
+  expect(decodePath("/auth/login%0A")).toBeUndefined();
+  expect(decodePath("/auth/%zz")).toBeUndefined();
+});
+
+test("bodies are bounded with and without a declared length", async () => {
+  const send = (size: number, declared: boolean) =>
+    new Request("https://logdog.test/api/logs", {
+      method: "POST",
+      headers: declared ? { "content-length": String(size) } : {},
+      body: declared ? "x" : new Blob([new Uint8Array(size)]).stream(),
+    });
+  const large = 11 * 1024 * 1024;
+  expect(limitBody(send(large, true), "/logs")).toHaveProperty("status", 413);
+  expect(limitBody(send(large, true), "/logs/a/files/upload")).toBeInstanceOf(ReadableStream);
+  await expect(new Response(limitBody(send(large, false), "/logs") as ReadableStream).bytes()).rejects.toThrow(
+    "too large",
+  );
+  expect(await new Response(limitBody(send(10, false), "/logs") as ReadableStream).bytes()).toHaveLength(10);
 });
 
 test("other requests are not limited", async () => {

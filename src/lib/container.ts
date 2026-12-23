@@ -2,7 +2,7 @@ import { Container, getContainer } from "@cloudflare/containers";
 import { env, WorkerEntrypoint } from "cloudflare:workers";
 
 import { type BridgeEnv, DATA_HOST, serveBindings } from "#/lib/data-bridge.server";
-import { protectRequest } from "#/lib/protection.server";
+import { decodePath, limitBody, protectRequest } from "#/lib/protection.server";
 
 const PORT = 3001;
 // The Worker's secrets and the settings `alchemy.run.ts` derives from the stage, passed on to the server.
@@ -38,15 +38,20 @@ export class DataBridge extends WorkerEntrypoint<BridgeEnv> {
 }
 
 /** Forwards an `/api/*` request to the server container without the `/api` prefix. */
-export async function forward(ctx: { request: Request }) {
-  const request = ctx instanceof Request ? ctx : ctx.request;
-  const url = new URL(request.url, "http://localhost");
+export async function forward({ request }: { request: Request }) {
+  const url = new URL(request.url);
   url.pathname = url.pathname.replace(/^\/api/, "") || "/";
-  const rejected = await protectRequest(request, url.pathname, env);
-  if (rejected) return rejected;
-  // The container's server answers `Expect: 100-continue` with an interim response, which the proxy rejects.
+  const path = decodePath(url.pathname);
+  if (path === undefined) return Response.json({ detail: "The address is not valid." }, { status: 400 });
+  const body = limitBody(request, path);
+  if (body instanceof Response) return body;
   const headers = new Headers(request.headers);
+  // The container's server answers `Expect: 100-continue` with an interim response, which the proxy rejects.
   headers.delete("expect");
-  const instance = getContainer(env.SERVER as DurableObjectNamespace<Server>, "singleton");
-  return await instance.fetch(new Request(url.toString(), { method: request.method, headers, body: request.body }));
+  // The containers library reads this header to pick the port, which is not the client's choice.
+  headers.delete("cf-container-target-port");
+  const forwarded = new Request(url, { method: request.method, headers, body });
+  const rejected = await protectRequest(forwarded, path, env);
+  if (rejected) return rejected;
+  return await getContainer(env.SERVER as DurableObjectNamespace<Server>, "singleton").fetch(forwarded);
 }

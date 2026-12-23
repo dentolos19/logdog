@@ -108,6 +108,8 @@ export const App = Cloudflare.Website.Vite(
           simple: { limit: 5, period: 60 },
         }),
         THROTTLE_CHAT: Cloudflare.RateLimit("THROTTLE_CHAT", { namespaceId: 1203, simple: { limit: 20, period: 60 } }),
+        PARSE_LIMIT: Cloudflare.RateLimit("PARSE_LIMIT", { namespaceId: 1204, simple: { limit: 10, period: 60 } }),
+        QUERY_LIMIT: Cloudflare.RateLimit("QUERY_LIMIT", { namespaceId: 1205, simple: { limit: 120, period: 60 } }),
 
         DATABASE: yield* Database,
         MEGABASE: yield* Megabase,

@@ -1,15 +1,28 @@
 // Limits and bot checks in front of the container and the AI chat. See decision 0005.
 
+import { type Limiter, withinLimit } from "#/lib/rate-limit.server";
+
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const SITEVERIFY_TIMEOUT = 10_000;
 const RETRY_AFTER_SECONDS = 60;
 
-/** The `limit` method of a Workers rate limit binding. */
-export type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
+// The server accepts 25 MB of files per upload; the rest leaves room for the form around them.
+const MAX_UPLOAD_SIZE = 26 * 1024 * 1024;
+const MAX_BODY_SIZE = 10 * 1024 * 1024;
+
+const UPLOAD_PATH = /^\/logs\/[^/]+\/files\/upload$/;
+/** Every route that calls the AI model during the request. */
+const AI_PATH = /^\/logs\/[^/]+\/(chat|insights|tables\/[^/]+\/summarize)$/;
+/** Every route that starts parse jobs, which also call the AI model. */
+const PARSE_PATH = /^\/logs\/[^/]+\/(files\/upload|processes)$/;
+const QUERY_PATH = /^\/logs\/[^/]+\/query$/;
 
 export type ProtectionEnv = {
   THROTTLE_SIGN_IN: Limiter;
   THROTTLE_REGISTER: Limiter;
   THROTTLE_CHAT: Limiter;
+  PARSE_LIMIT: Limiter;
+  QUERY_LIMIT: Limiter;
   TURNSTILE_SECRET: string;
   SECRET_KEY: string;
 };
@@ -32,20 +45,55 @@ export async function verifyTurnstile(
   if (typeof token !== "string" || !token) return fail(400, "Complete the verification challenge.");
   const body = new URLSearchParams({ secret, response: token });
   if (address !== "unknown") body.set("remoteip", address);
-  let verified = false;
   try {
-    const response = await fetcher(SITEVERIFY_URL, { method: "POST", body });
-    verified = response.ok && ((await response.json()) as { success?: boolean }).success === true;
+    const signal = AbortSignal.timeout(SITEVERIFY_TIMEOUT);
+    const response = await fetcher(SITEVERIFY_URL, { method: "POST", body, signal });
+    if (response.ok && ((await response.json()) as { success?: boolean }).success === true) return undefined;
   } catch {
     return fail(503, "The verification service is unavailable. Try again shortly.");
   }
-  return verified ? undefined : fail(400, "The verification challenge failed. Try again.");
+  return fail(400, "The verification challenge failed. Try again.");
 }
 
 /**
- * Limits sign-in and registration per client address, requires a valid Turnstile token to register, and limits the
- * server's chat route per user. The path has no `/api` prefix. Returns the response that rejects the request, or
- * nothing when it may go on.
+ * The path the server will route on, or nothing when it is malformed. The server decodes percent escapes, so checks on
+ * the raw path would miss `/auth/%6Cogin`, and its route patterns ignore a trailing line break.
+ */
+export function decodePath(pathname: string) {
+  try {
+    const path = decodeURIComponent(pathname);
+    return /[\u0000-\u001f\u007f]/.test(path) ? undefined : path;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Bounds the size of a request body before the server buffers it. Returns the body to forward, which fails when a body
+ * without a declared length turns out too long, or the response that rejects the request.
+ */
+export function limitBody(request: Request, path: string): Response | ReadableStream<Uint8Array> | null {
+  const limit = UPLOAD_PATH.test(path) ? MAX_UPLOAD_SIZE : MAX_BODY_SIZE;
+  const length = request.headers.get("content-length");
+  if (length !== null) return Number(length) > limit ? fail(413, "The request is too large.") : request.body;
+  let size = 0;
+  return (
+    request.body?.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          size += chunk.byteLength;
+          if (size > limit) controller.error(new Error("The request is too large."));
+          else controller.enqueue(chunk);
+        },
+      }),
+    ) ?? null
+  );
+}
+
+/**
+ * Limits sign-in and registration per client address, requires a valid Turnstile token to register, and limits AI
+ * requests, parse jobs, and queries per user. The path is decoded and has no `/api` prefix. Returns the response that
+ * rejects the request, or nothing when it may go on.
  */
 export async function protectRequest(
   request: Request,
@@ -56,10 +104,10 @@ export async function protectRequest(
   if (request.method !== "POST") return undefined;
   const address = clientAddress(request);
   if (path === "/auth/login") {
-    return (await env.THROTTLE_SIGN_IN.limit({ key: address })).success ? undefined : tooManyRequests();
+    return (await withinLimit(env.THROTTLE_SIGN_IN, address)) ? undefined : tooManyRequests();
   }
   if (path === "/auth/register") {
-    if (!(await env.THROTTLE_REGISTER.limit({ key: address })).success) return tooManyRequests();
+    if (!(await withinLimit(env.THROTTLE_REGISTER, address))) return tooManyRequests();
     // A clone keeps the original body for the container.
     const token = await request
       .clone()
@@ -68,10 +116,18 @@ export async function protectRequest(
       .catch(() => undefined);
     return verifyTurnstile(token, address, env.TURNSTILE_SECRET, fetcher);
   }
-  if (/^\/logs\/[^/]+\/chat$/.test(path)) {
-    // An unauthenticated request is left to the container, which rejects it before it spends anything.
-    const user = await accessTokenUser(request.headers.get("authorization")?.replace(/^Bearer /i, ""), env.SECRET_KEY);
-    if (user && !(await env.THROTTLE_CHAT.limit({ key: user })).success) return tooManyRequests();
+  const limiter = AI_PATH.test(path)
+    ? env.THROTTLE_CHAT
+    : PARSE_PATH.test(path)
+      ? env.PARSE_LIMIT
+      : QUERY_PATH.test(path)
+        ? env.QUERY_LIMIT
+        : undefined;
+  if (limiter) {
+    // The server reads some malformed tokens that this check rejects, so those requests count against the address.
+    const token = request.headers.get("authorization")?.replace(/^Bearer +/i, "");
+    const key = (await accessTokenUser(token, env.SECRET_KEY)) ?? address;
+    if (!(await withinLimit(limiter, key))) return tooManyRequests();
   }
   return undefined;
 }
@@ -80,8 +136,8 @@ const base64Url = (value: string) =>
   Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
 /**
- * The user ID in a valid, unexpired access token, or nothing. It checks the HS256 signature only to key the chat
- * limit; the server still authenticates every request itself.
+ * The user ID in a valid, unexpired access token, or nothing. It checks the HS256 signature only to key the
+ * limits; the server still authenticates every request itself.
  */
 export async function accessTokenUser(token: string | null | undefined, secret: string): Promise<string | undefined> {
   const parts = token?.split(".");
@@ -112,7 +168,7 @@ export async function accessTokenUser(token: string | null | undefined, secret: 
 export async function limitChat(accessToken: string | null, env: ProtectionEnv) {
   const user = await accessTokenUser(accessToken, env.SECRET_KEY);
   if (!user) throw new Error("Sign in to use the chat.");
-  if (!(await env.THROTTLE_CHAT.limit({ key: user })).success) {
+  if (!(await withinLimit(env.THROTTLE_CHAT, user))) {
     throw new Error("Too many chat requests. Try again in a minute.");
   }
 }
