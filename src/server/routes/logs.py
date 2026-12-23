@@ -36,7 +36,7 @@ from lib.megabase import count_rows, sample_rows
 from lib.megabase import describe_table as megabase_describe_table
 from lib.megabase import drop_table as megabase_drop_table
 from lib.megabase import query_records as megabase_query_records
-from lib.sql import QueryValidationError, prepare_query
+from lib.sql import QueryValidationError, check_sqlite_query, prepare_query
 from lib.storage import delete_file, download_file, upload_file
 from parsers.extra_grouping import group_rows_by_extra
 from parsers.orchestrator import create_process, enqueue_process, mark_process_failed
@@ -1642,9 +1642,17 @@ def summarize_table(
     return report
 
 
-def _get_group_table_names(database: Database, group_id: str) -> set[str]:
-    """Return the set of megabase table names registered for a log group."""
-    return {row.table for row in _group_tables(database, group_id)}
+def _get_group_table_columns(database: Database, group_id: str) -> dict[str, list[str]]:
+    """The column names of each megabase table registered for a log group."""
+    return {
+        row.table: ["id"]
+        + [
+            column["name"]
+            for column in json.loads(row.schema)
+            if column["name"] != "id"
+        ]
+        for row in _group_tables(database, group_id)
+    }
 
 
 @router.post("/{group_id}/query", response_model=QueryResponse)
@@ -1662,8 +1670,8 @@ def execute_group_query(
     if not sql_text:
         return QueryResponse(status="error", message="SQL query must not be empty.")
 
-    allowed_tables = _get_group_table_names(database, str(group.id))
-    if not allowed_tables:
+    tables = _get_group_table_columns(database, str(group.id))
+    if not tables:
         return QueryResponse(
             status="error", message="No tables are available for this log group."
         )
@@ -1671,10 +1679,11 @@ def execute_group_query(
     start_time = time.monotonic()
     try:
         # Parsed tables live in their own D1 database, so a query can never reach accounts or other groups'
-        # metadata, and the validator limits it to this group's tables.
+        # metadata. The validator and SQLite's own compiler both limit it to reading this group's tables.
         sql_text = prepare_query(
-            sql_text, allowed_tables, "main", "sqlite", QUERY_RESULT_LIMIT
+            sql_text, set(tables), "main", "sqlite", QUERY_RESULT_LIMIT
         )
+        check_sqlite_query(sql_text, tables)
         raw_rows = megabase().execute(sql_text).all()
         elapsed_ms = (time.monotonic() - start_time) * 1000
 

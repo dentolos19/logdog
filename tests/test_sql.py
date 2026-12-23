@@ -5,7 +5,7 @@ from contextlib import closing
 from pglast import parse_sql
 
 import fixtures  # noqa: F401
-from lib.sql import QueryValidationError, prepare_query
+from lib.sql import QueryValidationError, check_sqlite_query, prepare_query
 
 
 class QueryValidationTests(unittest.TestCase):
@@ -35,6 +35,38 @@ class QueryValidationTests(unittest.TestCase):
         for query in queries:
             with self.subTest(query=query), self.assertRaises(QueryValidationError):
                 self.prepare(query)
+
+    def test_rejects_text_sqlite_would_run(self):
+        """PostgreSQL reads the brackets as a subscript; SQLite would close them early and run the rest."""
+        queries = [
+            "SELECT kind['], (SELECT group_concat(name) FROM sqlite_master) FROM owned) --'] FROM owned",
+            "SELECT kind['] FROM owned); DROP TABLE other; SELECT 1 --'] FROM owned",
+            "SELECT ARRAY['], (SELECT 1)'] FROM owned",
+            "SELECT CAST(kind AS text[]) FROM owned",
+            "WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n, owned",
+        ]
+        for query in queries:
+            with self.subTest(query=query), self.assertRaises(QueryValidationError):
+                self.prepare(query, "sqlite")
+
+    def test_sqlite_compiler_only_accepts_reads_of_the_given_tables(self):
+        tables = {"owned": ["kind", "value"]}
+        check_sqlite_query(
+            """WITH s AS (SELECT kind, count(*) AS n FROM main.owned GROUP BY kind)
+            SELECT upper(kind), n, 'a' LIKE kind FROM s UNION SELECT kind, value, 1 FROM owned""",
+            tables,
+        )
+        for query in [
+            "SELECT name FROM sqlite_master",
+            "SELECT 1; DROP TABLE owned",
+            "DELETE FROM owned",
+            "SELECT * FROM other",
+            "SELECT * FROM pragma_table_info('owned')",
+            "SELECT value FROM json_each('[1]')",
+            "ATTACH ':memory:' AS other",
+        ]:
+            with self.subTest(query=query), self.assertRaises(QueryValidationError):
+                check_sqlite_query(query, tables)
 
     def test_scoped_analysis_and_outer_limit(self):
         queries = [
