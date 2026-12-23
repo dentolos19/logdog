@@ -27,18 +27,35 @@ test("never touches a WebSocket upgrade", () => {
   expect(secureResponse(upgrade)).toBe(upgrade);
 });
 
-// Cloudflare injects the Web Analytics beacon at the edge, so the policy must not restrict scripts.
-test("allows the Web Analytics script", () => {
-  expect(baseline["content-security-policy"]).not.toMatch(/(script|default|connect)-src/);
+const sources = (policy: string, directive: string) =>
+  policy.match(new RegExp(`(?:^|; )${directive} ([^;]+)`))?.[1].split(" ") ?? [];
+
+// Cloudflare injects the Web Analytics beacon at the edge, and registration needs Turnstile's script and frame.
+test("runs only the app's, Turnstile's, and Web Analytics' scripts", () => {
+  const policy = baseline["content-security-policy"];
+  expect(sources(policy, "script-src")).toEqual([
+    "'self'",
+    "https://challenges.cloudflare.com",
+    "https://static.cloudflareinsights.com",
+  ]);
+  expect(sources(policy, "connect-src")).toEqual(["'self'", "https://cloudflareinsights.com"]);
+  expect(sources(policy, "frame-src")).toEqual(["https://challenges.cloudflare.com"]);
+  expect(sources(policy, "default-src")).toEqual(["'self'"]);
+});
+
+test("lets a page run its own inline scripts only with its nonce", () => {
+  const policy = secureResponse(new Response(), "abc123").headers.get("Content-Security-Policy") ?? "";
+  expect(sources(policy, "script-src")).toContain("'nonce-abc123'");
+  expect(sources(policy, "script-src").join(" ")).not.toContain("unsafe");
 });
 
 // The AI reads log contents, and a Mermaid diagram it writes can name an image on another site.
 test("loads images, fonts, and styles only from the app", () => {
   const policy = baseline["content-security-policy"];
   for (const kind of ["img", "font", "style"]) {
-    const sources = policy.match(new RegExp(`${kind}-src ([^;]+)`))?.[1].split(" ");
-    expect(sources?.[0]).toBe("'self'");
-    expect(sources?.join(" ")).not.toMatch(/\*|https?:/);
+    const allowed = sources(policy, `${kind}-src`);
+    expect(allowed[0]).toBe("'self'");
+    expect(allowed.join(" ")).not.toMatch(/\*|https?:/);
   }
 });
 

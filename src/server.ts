@@ -7,6 +7,8 @@ export { DataBridge, Server } from "#/lib/container";
 
 export default createServerEntry({
   async fetch(request) {
-    return secureResponse(await handler.fetch(request));
+    // Lets this page's own inline scripts run. See `router.tsx`.
+    const nonce = crypto.randomUUID().replaceAll("-", "");
+    return secureResponse(await handler.fetch(request, { context: { nonce } }), nonce);
   },
 });
