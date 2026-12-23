@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { createTokenRefresher, logout } from "../src/lib/auth";
-import { $fetch } from "../src/lib/utils";
+import { $fetch, createTokenRefresher, logout } from "../src/lib/auth";
 
 const globals = ["document", "window", "navigator", "fetch"] as const;
 const originalDescriptors = new Map(globals.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));

@@ -1,4 +1,4 @@
-import { $fetch } from "#/lib/utils";
+import { $fetch } from "#/lib/auth";
 
 export type LogGroup = {
   id: string;

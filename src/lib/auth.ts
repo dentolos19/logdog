@@ -1,5 +1,3 @@
-import { $fetch } from "#/lib/utils";
-
 const ACCESS_TOKEN_COOKIE_NAME = "logdog-access-token";
 const REFRESH_TOKEN_COOKIE_NAME = "logdog-refresh-token";
 
@@ -57,7 +55,7 @@ function setCookieValue(name: string, value: string, maxAgeSeconds: number) {
   }
 
   const secureSegment = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=${maxAgeSeconds}; SameSite=Lax${secureSegment}`;
+  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=${maxAgeSeconds}; SameSite=Strict${secureSegment}`;
 }
 
 function clearCookieValue(name: string) {
@@ -65,7 +63,7 @@ function clearCookieValue(name: string) {
     return;
   }
 
-  document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax`;
+  document.cookie = `${name}=; path=/; max-age=0; SameSite=Strict`;
 }
 
 export function getAccessToken() {
@@ -232,3 +230,47 @@ export async function getMe() {
   const response = await $fetch("/auth/me");
   return parseJsonResponse<User>(response);
 }
+
+function shouldRetryWithRefresh(path: string, response: Response) {
+  return response.status === 401 && !path.startsWith("/auth/") && getRefreshToken() !== null;
+}
+
+function withAuthHeaders(init?: RequestInit) {
+  const headers = new Headers(init?.headers);
+  const accessToken = getAccessToken();
+
+  if (accessToken && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${accessToken}`);
+  }
+
+  return headers;
+}
+
+/** Calls the API as the signed-in user, refreshing an expired access token once. */
+export const $fetch = async (path: string, init?: RequestInit) => {
+  const previousAccessToken = getAccessToken();
+  const headers = withAuthHeaders(init);
+
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers,
+  });
+
+  if (!shouldRetryWithRefresh(path, response)) {
+    return response;
+  }
+
+  const latestAccessToken = getAccessToken();
+  if (
+    new Headers(init?.headers).has("Authorization") ||
+    !latestAccessToken ||
+    latestAccessToken === previousAccessToken
+  ) {
+    await refreshTokens();
+  }
+
+  return fetch(`/api${path}`, {
+    ...init,
+    headers: withAuthHeaders(init),
+  });
+};

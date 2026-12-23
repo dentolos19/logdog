@@ -1,9 +1,6 @@
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 
 import AppProvider from "#/components/app-provider";
-import ErrorOccurred from "#/components/error-occurred";
-import Loading from "#/components/loading";
-import NotFound from "#/components/not-found";
 import { ScrollArea } from "#/components/ui/scroll-area";
 
 import appCss from "../styles.css?url";
@@ -20,6 +17,14 @@ export const Route = createRootRoute({
       },
       {
         title: "Logdog",
+      },
+      {
+        name: "description",
+        content: "Logdog turns raw log files of any format into structured, queryable tables you can explore with AI.",
+      },
+      {
+        name: "theme-color",
+        content: "#141414",
       },
     ],
     links: [
@@ -40,7 +45,7 @@ export const Route = createRootRoute({
     ],
   }),
   shellComponent: ({ children }) => (
-    <html lang={"en"} suppressHydrationWarning>
+    <html className={"dark"} lang={"en"}>
       <head>
         <HeadContent />
       </head>
@@ -51,20 +56,5 @@ export const Route = createRootRoute({
         <Scripts />
       </body>
     </html>
-  ),
-  pendingComponent: () => (
-    <main className={"h-dvh"}>
-      <Loading />
-    </main>
-  ),
-  errorComponent: ({ error }) => (
-    <main className={"h-dvh"}>
-      <ErrorOccurred error={error instanceof Error ? error : new Error(String(error))} />
-    </main>
-  ),
-  notFoundComponent: () => (
-    <main className={"h-dvh"}>
-      <NotFound />
-    </main>
   ),
 });

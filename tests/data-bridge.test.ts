@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
-import { serveData } from "../src/lib/data-bridge.server";
+import { serveData } from "#/lib/data-bridge.server";
+
 import { MemoryBucket } from "./bucket";
 import { executor, sqlite } from "./sqlite";
 

@@ -1,0 +1,16 @@
+# Static assets skip the Worker, so this repeats the security headers from src/lib/http.server.ts.
+/*
+  Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'
+  Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+
+# Vite fingerprints the files it emits to /assets, so their content never changes under the same name. The unhashed
+# images copied from public/assets keep the default revalidating headers.
+/assets/*.js
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*.css
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*.woff2
+  Cache-Control: public, max-age=31536000, immutable

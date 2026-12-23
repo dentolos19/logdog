@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Infisical from "@alchemy.run/infisical";
 import * as Alchemy from "alchemy";
-import { RemovalPolicy } from "alchemy";
 import * as Secrets from "alchemy/Secrets";
 import { Stack } from "alchemy/Stack";
 import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
@@ -38,26 +37,26 @@ const names = Effect.gen(function* () {
 
 const secret = (key: string) => Config.Redacted(key);
 
-/** Production keeps its data: a plan that would replace or delete a protected resource fails. See decision 0005. */
-const isProduction = Effect.map(Stack, ({ stage }) => stage === productionStage);
+/** Resources that hold data are protected in production, so a replacing edit or a destroy fails at plan time. See decision 0005. */
+const protectProduction = Alchemy.RemovalPolicy.protect(Effect.map(Stack, ({ stage }) => stage === productionStage));
 
 /** Accounts, log groups, uploads, and parsing results. */
 export const Database = Effect.gen(function* () {
   const name = yield* names;
   return yield* Cloudflare.D1.Database("Database", { name: name(), migrations: "./migrations" });
-}).pipe(RemovalPolicy.protect(isProduction));
+}).pipe(protectProduction);
 
 /** The parsed tables, created at runtime, kept apart from the main database. See decision 0004. */
 export const Megabase = Effect.gen(function* () {
   const name = yield* names;
   return yield* Cloudflare.D1.Database("Megabase", { name: name("megabase"), migrations: "./migrations-megabase" });
-}).pipe(RemovalPolicy.protect(isProduction));
+}).pipe(protectProduction);
 
 /** The uploaded log files. */
 export const Bucket = Effect.gen(function* () {
   const name = yield* names;
   return yield* Cloudflare.R2.Bucket("Bucket", { name: name() });
-}).pipe(RemovalPolicy.protect(isProduction));
+}).pipe(protectProduction);
 
 export const App = Cloudflare.Website.Vite(
   "App",
@@ -126,7 +125,7 @@ export const App = Cloudflare.Website.Vite(
       },
     };
   }),
-).pipe(RemovalPolicy.protect(isProduction));
+).pipe(protectProduction);
 
 export type AppEnv = Cloudflare.InferEnv<typeof App>;
 

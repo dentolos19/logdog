@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { DataTable } from "../src/components/ui/data-table";
+import { DataTable } from "#/components/ui/data-table";
 
 type Row = { name: string };
 
