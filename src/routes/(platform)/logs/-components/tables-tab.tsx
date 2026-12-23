@@ -1,21 +1,22 @@
 import { Link } from "@tanstack/react-router";
 import { format } from "date-fns";
-import { DatabaseZapIcon, DownloadIcon, FileSpreadsheetIcon, FileTextIcon, InfoIcon } from "lucide-react";
+import { DatabaseZapIcon, DownloadIcon, FileTextIcon, InfoIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
 import { Spinner } from "#/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { saveFile } from "#/lib/download";
 import { downloadLogFile, type LogFile, type LogProcess } from "#/lib/logs";
+import { cn } from "#/lib/utils";
+import { TableDetailsDialog } from "#/routes/(platform)/logs/-components/table-details-dialog";
 import {
   formatFileSize,
   inferTablesFromProcesses,
-  type TableColumn,
+  plural,
   type TableSummary,
 } from "#/routes/(platform)/logs/-components/table-summaries";
 
@@ -32,8 +33,6 @@ type TableGroup = {
   label: string;
   sourceFile: LogFile | null;
   tables: TableSummary[];
-  totalRows: number;
-  hasMultipleTables: boolean;
 };
 
 export function TablesTab({ entryId, files, highlightRequest, onHighlightHandled, processes }: TablesTabProps) {
@@ -118,24 +117,25 @@ export function TablesTab({ entryId, files, highlightRequest, onHighlightHandled
               <DatabaseZapIcon />
             </EmptyMedia>
             <EmptyTitle>No Tables Yet</EmptyTitle>
-            <EmptyDescription>
-              Upload log files and complete parsing processes to inspect inferred tables and columns.
-            </EmptyDescription>
+            <EmptyDescription>Upload log files above. Their tables appear here once they are parsed.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
-        <div className={"rounded-md border"}>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Source File</TableHead>
-                <TableHead>Table Name</TableHead>
-                <TableHead>Columns</TableHead>
-                <TableHead>Rows</TableHead>
-                <TableHead>Actions</TableHead>
+        <div className={"overflow-hidden rounded-md border"}>
+          {/* Small screens drop the columns and stack each file above its tables. */}
+          <Table className={"max-md:block"}>
+            <TableHeader className={"max-md:hidden"}>
+              <TableRow className={"hover:bg-transparent"}>
+                <TableHead className={"pl-4"}>Source File</TableHead>
+                <TableHead className={"pl-6"}>Table</TableHead>
+                <TableHead className={"text-right"}>Columns</TableHead>
+                <TableHead className={"text-right"}>Rows</TableHead>
+                <TableHead className={"pr-4"}>
+                  <span className={"sr-only"}>Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className={"max-md:block"}>
               {tableGroups.map((group) => (
                 <TableGroupRows
                   entryId={entryId}
@@ -175,17 +175,18 @@ function TableGroupRows({
   setGroupElement: (groupId: string, element: HTMLElement | null) => void;
   setTableElement: (tableId: string, element: HTMLTableRowElement | null) => void;
 }) {
-  const formattedDate =
-    group.sourceFile !== null ? format(new Date(group.sourceFile.created_at), "MMM d, yyyy 'at' h:mm a") : null;
-  const formattedSize = group.sourceFile !== null ? formatFileSize(group.sourceFile.size) : null;
+  const { sourceFile } = group;
 
   return (
     <>
       {group.tables.map((table, index) => (
         <TableRow
-          className={`transition-all duration-500 ${
-            isHighlighted || highlightedTableIds.has(table.id) ? "bg-primary/10 ring-1 ring-primary/40" : ""
-          } ${group.hasMultipleTables && index === 0 ? "border-t-2" : ""}`}
+          className={cn(
+            "duration-500 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:items-center",
+            // A file with several tables reads as one block.
+            index < group.tables.length - 1 && "max-md:border-b-0",
+            (isHighlighted || highlightedTableIds.has(table.id)) && "bg-primary/10 hover:bg-primary/10",
+          )}
           key={table.id}
           ref={(element) => {
             setTableElement(table.id, element);
@@ -194,59 +195,63 @@ function TableGroupRows({
             }
           }}
         >
-          {index === 0 ? (
-            <TableCell className={"align-middle"} rowSpan={group.tables.length}>
-              <div className={"flex flex-col gap-0.5"}>
-                <div className={"flex items-center gap-2"}>
-                  <FileTextIcon className={"size-4 shrink-0 text-muted-foreground"} />
-                  <span className={"truncate font-mono text-sm font-medium"}>{group.label}</span>
+          {index === 0 && (
+            <TableCell
+              className={"pl-4 align-top whitespace-normal max-md:col-span-full max-md:pr-2 max-md:pb-0 md:w-2/5"}
+              rowSpan={group.tables.length}
+            >
+              <div className={"flex items-center gap-3"}>
+                <FileTextIcon aria-hidden className={"size-4 shrink-0 text-muted-foreground"} />
+                <div className={"flex min-w-0 flex-1 flex-col gap-0.5"}>
+                  <span className={"font-mono text-[13px] wrap-anywhere"}>{group.label}</span>
+                  {sourceFile !== null && (
+                    <span className={"flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums"}>
+                      <span>{formatFileSize(sourceFile.size)}</span>
+                      <span>{format(new Date(sourceFile.created_at), "MMM d, yyyy 'at' h:mm a")}</span>
+                    </span>
+                  )}
                 </div>
-                {formattedDate !== null && formattedSize !== null && (
-                  <div className={"flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"}>
-                    <span>
-                      Uploaded: <span className={"text-foreground"}>{formattedDate}</span>
-                    </span>
-                    <span>
-                      Size: <span className={"text-foreground"}>{formattedSize}</span>
-                    </span>
-                  </div>
-                )}
+                {sourceFile !== null && <DownloadButton entryId={entryId} file={sourceFile} />}
               </div>
             </TableCell>
-          ) : null}
-          <TableCell>
-            <div className={"flex items-center gap-2"}>
-              <FileSpreadsheetIcon className={"size-4 shrink-0 text-muted-foreground"} />
-              <span className={"truncate font-mono text-sm font-medium"}>{table.name}</span>
-            </div>
-            {table.sourceFile === null && index === 0 && (
-              <span className={"text-xs text-muted-foreground"}>Source file unknown</span>
-            )}
+          )}
+          <TableCell className={"whitespace-normal max-md:py-1 max-md:pl-11 md:pl-6"}>
+            <Link
+              className={
+                "group/link rounded-sm font-medium wrap-anywhere outline-none focus-visible:ring-3 focus-visible:ring-ring/50 max-md:flex max-md:min-h-11 max-md:flex-col max-md:justify-center"
+              }
+              params={{ id: entryId, tableId: table.id }}
+              to={"/logs/$id/$tableId"}
+            >
+              <span
+                className={
+                  "underline decoration-muted-foreground/50 underline-offset-4 transition-colors group-hover/link:decoration-primary"
+                }
+              >
+                {table.name}
+              </span>
+              <span className={"text-xs font-normal text-muted-foreground tabular-nums md:hidden"}>
+                {plural(table.rowCount, "row")}, {plural(table.columns.length, "column")}
+              </span>
+            </Link>
           </TableCell>
-          <TableCell>
-            <Badge variant={"secondary"}>
-              {table.columns.length} {table.columns.length === 1 ? "column" : "columns"}
-            </Badge>
+          <TableCell className={"text-right text-muted-foreground tabular-nums max-md:hidden"}>
+            {table.columns.length.toLocaleString("en-US")}
           </TableCell>
-          <TableCell>
-            <Badge variant={"secondary"}>
-              {table.rowCount.toLocaleString()} {table.rowCount === 1 ? "row" : "rows"}
-            </Badge>
+          <TableCell className={"text-right tabular-nums max-md:hidden"}>
+            {table.rowCount.toLocaleString("en-US")}
           </TableCell>
-          <TableCell>
-            <div className={"flex items-center gap-1"}>
-              <Button asChild size={"sm"} variant={"ghost"}>
-                <Link params={{ id: entryId, tableId: table.id }} to={"/logs/$id/$tableId"}>
-                  <FileSpreadsheetIcon className={"size-4"} />
-                  View
-                </Link>
-              </Button>
-              <Button onClick={() => onInfoClick(table)} size={"sm"} variant={"ghost"}>
-                <InfoIcon className={"size-4"} />
-                Details
-              </Button>
-              <DownloadButton entryId={entryId} table={table} />
-            </div>
+          <TableCell className={"text-right max-md:py-1 max-md:pr-2 md:w-32 md:pr-3"}>
+            <Button
+              aria-label={`Show Details of ${table.name}`}
+              className={"max-md:w-11 max-md:px-0"}
+              onClick={() => onInfoClick(table)}
+              size={"sm"}
+              variant={"ghost"}
+            >
+              <InfoIcon data-icon={"inline-start"} />
+              <span className={"max-md:hidden"}>Details</span>
+            </Button>
           </TableCell>
         </TableRow>
       ))}
@@ -254,18 +259,13 @@ function TableGroupRows({
   );
 }
 
-function DownloadButton({ entryId, table }: { entryId: string; table: TableSummary }) {
+function DownloadButton({ entryId, file }: { entryId: string; file: LogFile }) {
   const [isDownloading, setIsDownloading] = useState(false);
 
   const onDownload = async () => {
-    if (table.sourceFile === null) {
-      return;
-    }
-
     setIsDownloading(true);
     try {
-      const blob = await downloadLogFile(entryId, table.sourceFile.id);
-      saveFile(blob, table.sourceFile.name);
+      saveFile(await downloadLogFile(entryId, file.id), file.name);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not download the file.");
     } finally {
@@ -274,69 +274,20 @@ function DownloadButton({ entryId, table }: { entryId: string; table: TableSumma
   };
 
   return (
-    <Button
-      disabled={isDownloading || table.sourceFile === null}
-      onClick={() => void onDownload()}
-      size={"sm"}
-      variant={"ghost"}
-    >
-      {isDownloading ? <Spinner /> : <DownloadIcon />}
-      Download
-    </Button>
-  );
-}
-
-function TableDetailsDialog({ table, onClose }: { table: TableSummary; onClose: () => void }) {
-  return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-      open
-    >
-      <DialogContent className={"flex max-h-[90vh] flex-col overflow-hidden sm:max-w-2xl"}>
-        <DialogHeader className={"shrink-0"}>
-          <DialogTitle>{table.name}</DialogTitle>
-          <DialogDescription>
-            {table.sourceFile?.name ?? "Unknown source file"} · {table.columns.length}{" "}
-            {table.columns.length === 1 ? "column" : "columns"} · {table.rowCount.toLocaleString()}{" "}
-            {table.rowCount === 1 ? "row" : "rows"}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className={"min-h-0 flex-1 overflow-y-auto"}>
-          <div className={"flex flex-col divide-y rounded-md border"}>
-            {table.columns.map((column) => (
-              <ColumnDetailRow column={column} key={column.name} />
-            ))}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ColumnDetailRow({ column }: { column: TableColumn }) {
-  return (
-    <div className={"flex flex-col gap-1 px-3 py-2.5"}>
-      <div className={"flex items-center gap-2"}>
-        <span className={"font-mono text-sm font-medium"}>{column.name}</span>
-        <div className={"ml-auto flex shrink-0 items-center gap-1"}>
-          <Badge className={"font-mono text-xs"} variant={"outline"}>
-            {column.type}
-          </Badge>
-          {!column.nullable && (
-            <Badge className={"text-xs"} variant={"secondary"}>
-              NOT NULL
-            </Badge>
-          )}
-          {column.primary_key && <Badge className={"text-xs"}>PK</Badge>}
-        </div>
-      </div>
-      {column.description !== "" && <p className={"text-xs text-muted-foreground"}>{column.description}</p>}
-    </div>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          aria-label={`Download ${file.name}`}
+          disabled={isDownloading}
+          onClick={() => void onDownload()}
+          size={"icon-sm"}
+          variant={"ghost"}
+        >
+          {isDownloading ? <Spinner /> : <DownloadIcon />}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>Download File</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -350,7 +301,6 @@ function groupTablesBySourceFile(tables: TableSummary[]) {
 
     if (existingGroup !== undefined) {
       existingGroup.tables.push(table);
-      existingGroup.totalRows += table.rowCount;
       continue;
     }
 
@@ -359,8 +309,6 @@ function groupTablesBySourceFile(tables: TableSummary[]) {
       label: sourceFile?.name ?? "Unknown Source File",
       sourceFile,
       tables: [table],
-      totalRows: table.rowCount,
-      hasMultipleTables: false,
     });
   }
 
@@ -368,7 +316,6 @@ function groupTablesBySourceFile(tables: TableSummary[]) {
     .map((group) => ({
       ...group,
       tables: [...group.tables].sort((leftTable, rightTable) => leftTable.name.localeCompare(rightTable.name)),
-      hasMultipleTables: group.tables.length >= 2,
     }))
     .sort((leftGroup, rightGroup) => leftGroup.label.localeCompare(rightGroup.label));
 }

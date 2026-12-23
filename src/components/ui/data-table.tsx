@@ -42,6 +42,7 @@ import {
 } from "#/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
+import { useGridNavigation } from "#/hooks/use-grid-navigation";
 import { cn } from "#/lib/utils";
 
 export const dataTableFeatures = tableFeatures({
@@ -62,6 +63,7 @@ declare module "@tanstack/react-table" {
     in out TData extends RowData,
     TValue extends import("@tanstack/react-table").CellData = import("@tanstack/react-table").CellData,
   > {
+    align?: "right";
     label?: string;
   }
 }
@@ -94,6 +96,10 @@ interface DataTableProps<TData extends RowData> {
   enableHiding?: boolean;
   getRowId?: (row: TData, index: number, parent?: Row<DataTableFeatures, TData>) => string;
   className?: string;
+  /** Shown in place of the rows when there are none. */
+  empty?: React.ReactNode;
+  /** Names the table and makes it a keyboard grid. Every header and cell must hold one button. */
+  gridLabel?: string;
 }
 
 function DataTable<TData extends RowData>({
@@ -116,6 +122,8 @@ function DataTable<TData extends RowData>({
   enableHiding = true,
   getRowId,
   className,
+  empty = "No results.",
+  gridLabel,
 }: DataTableProps<TData>) {
   const table = useTable({
     features: dataTableFeatures,
@@ -138,15 +146,36 @@ function DataTable<TData extends RowData>({
     getRowId,
   });
 
+  const isGrid = gridLabel !== undefined;
+  const cellRole = isGrid ? "gridcell" : undefined;
+  const gridNavigation = useGridNavigation(isGrid);
+
   return (
     <div className={cn("flex flex-col gap-4", className)}>
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
+      {toolbar?.(table)}
+      <div className="overflow-hidden rounded-md border">
+        {/* The table scrolls inside its frame on larger screens, so the column names stay in view. */}
+        <Table
+          aria-label={gridLabel}
+          containerClassName="md:max-h-[calc(100dvh-14rem)] md:scroll-pt-12 md:overflow-y-auto"
+          role={isGrid ? "grid" : undefined}
+          {...gridNavigation}
+        >
+          <TableHeader className="sticky top-0 z-10 bg-background shadow-[inset_0_-1px_0_var(--border)]">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id}>
+                  <TableHead
+                    aria-sort={
+                      header.column.getIsSorted() === "asc"
+                        ? "ascending"
+                        : header.column.getIsSorted() === "desc"
+                          ? "descending"
+                          : undefined
+                    }
+                    className={cn(header.column.columnDef.meta?.align === "right" && "text-right")}
+                    key={header.id}
+                  >
                     {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
                   </TableHead>
                 ))}
@@ -158,21 +187,27 @@ function DataTable<TData extends RowData>({
               table.getRowModel().rows.map((row) => (
                 <TableRow data-state={row.getIsSelected() && "selected"} key={row.id}>
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
+                    <TableCell
+                      className={cn(cell.column.columnDef.meta?.align === "right" && "text-right tabular-nums")}
+                      key={cell.id}
+                      role={cellRole}
+                    >
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </TableCell>
                   ))}
                 </TableRow>
               ))
             ) : (
               <TableRow>
-                <TableCell className="h-24 text-center" colSpan={columns.length}>
-                  No results.
+                <TableCell className="h-24 text-center text-muted-foreground" colSpan={columns.length} role={cellRole}>
+                  {empty}
                 </TableCell>
               </TableRow>
             )}
           </TableBody>
         </Table>
       </div>
-      <DataTablePagination table={table}>{toolbar?.(table)}</DataTablePagination>
+      <DataTablePagination table={table} />
     </div>
   );
 }
@@ -190,18 +225,20 @@ function DataTableColumnHeader<TData extends RowData>({
     return <div className={cn(className)}>{title}</div>;
   }
 
+  const isRightAligned = column.columnDef.meta?.align === "right";
+
   return (
-    <div className={cn("flex items-center space-x-2", className)}>
+    <div className={cn("flex items-center", isRightAligned && "justify-end", className)}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button className="-ml-3 h-8 data-[state=open]:bg-accent" size="sm" variant="ghost">
-            <span>{title}</span>
+          <Button className={cn("px-1.5 text-xs", isRightAligned ? "-mr-1.5" : "-ml-1.5")} size="sm" variant="ghost">
+            {title}
             {column.getIsSorted() === "desc" ? (
-              <ArrowDownIcon className="ml-2 size-4" />
+              <ArrowDownIcon className="text-primary" data-icon="inline-end" />
             ) : column.getIsSorted() === "asc" ? (
-              <ArrowUpIcon className="ml-2 size-4" />
+              <ArrowUpIcon className="text-primary" data-icon="inline-end" />
             ) : (
-              <ChevronsUpDownIcon className="ml-2 size-4" />
+              <ChevronsUpDownIcon className="text-muted-foreground" data-icon="inline-end" />
             )}
           </Button>
         </DropdownMenuTrigger>
@@ -232,19 +269,12 @@ function DataTableColumnHeader<TData extends RowData>({
   );
 }
 
-function DataTablePagination<TData extends RowData>({
-  table,
-  children,
-}: {
-  table: TanstackTable<DataTableFeatures, TData>;
-  children?: React.ReactNode;
-}) {
+function DataTablePagination<TData extends RowData>({ table }: { table: TanstackTable<DataTableFeatures, TData> }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      {children}
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 lg:gap-x-8">
-        <div className="flex items-center space-x-2">
-          <p className="text-sm font-medium" id="rows-per-page">
+    <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+      <div className="flex flex-1 items-center justify-between gap-x-4 sm:flex-none sm:gap-x-6">
+        <div className="flex items-center gap-2">
+          <p className="text-sm whitespace-nowrap text-muted-foreground max-sm:sr-only" id="rows-per-page">
             Rows per Page
           </p>
           <Select
@@ -265,10 +295,10 @@ function DataTablePagination<TData extends RowData>({
             </SelectContent>
           </Select>
         </div>
-        <div className="flex w-[100px] items-center justify-center text-sm font-medium">
+        <div className="text-sm whitespace-nowrap tabular-nums">
           Page {table.store.state.pagination.pageIndex + 1} of {Math.max(table.getPageCount(), 1)}
         </div>
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center gap-2">
           <Button
             className="hidden size-8 lg:flex"
             disabled={!table.getCanPreviousPage()}

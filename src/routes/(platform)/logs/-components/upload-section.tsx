@@ -1,4 +1,4 @@
-import { AlertCircleIcon, CheckCircle2Icon, FileTextIcon, UploadIcon, XIcon } from "lucide-react";
+import { AlertCircleIcon, CheckCircle2Icon, FileTextIcon, TriangleAlertIcon, UploadIcon, XIcon } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -6,14 +6,18 @@ import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { Spinner } from "#/components/ui/spinner";
 import { type UploadFileOutcome, uploadLogFiles } from "#/lib/logs";
+import { cn } from "#/lib/utils";
+import { formatFileSize, plural } from "#/routes/(platform)/logs/-components/table-summaries";
 
 type UploadSectionProps = {
+  /** Takes less room, for a group that already has tables to show. */
+  compact: boolean;
   logGroupId: string;
   onUploadSuccess: () => void;
   onNavigateToProcesses: () => void;
 };
 
-export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcesses }: UploadSectionProps) {
+export function UploadSection({ compact, logGroupId, onUploadSuccess, onNavigateToProcesses }: UploadSectionProps) {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -68,16 +72,18 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
     }
   };
 
+  const failedOutcomes = queueOutcomes.filter((outcome) => outcome.status !== "queued");
+
   return (
     <section className={"flex flex-col gap-3"}>
-      <h2 className={"text-sm font-semibold"}>Upload Logs</h2>
+      <h2 className={cn("text-sm font-semibold", compact && "sr-only")}>Upload Logs</h2>
 
       <div
-        className={[
-          "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-8 text-center transition-colors",
-          isDragOver ? "border-primary bg-primary/5" : "hover:bg-muted/40",
-          "outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
-        ].join(" ")}
+        className={cn(
+          "flex cursor-pointer items-center gap-3 rounded-md border border-dashed border-muted-foreground/40 transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+          compact ? "px-4 py-3" : "flex-col justify-center p-8 text-center",
+          isDragOver ? "border-primary bg-primary/5" : "hover:border-muted-foreground hover:bg-muted/40",
+        )}
         onClick={() => fileInputRef.current?.click()}
         onDragLeave={() => setIsDragOver(false)}
         onDragOver={(event) => {
@@ -104,7 +110,10 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
           <UploadIcon className={"size-4 text-muted-foreground"} />
         </div>
         <div className={"flex flex-col gap-0.5"}>
-          <p className={"text-sm font-medium"}>Drop Files Here or Click to Browse</p>
+          <p className={"text-sm font-medium"}>
+            <span className={"pointer-coarse:hidden"}>Drop Files Here or Click to Browse</span>
+            <span className={"hidden pointer-coarse:inline"}>Choose Files to Upload</span>
+          </p>
           <p className={"text-xs text-muted-foreground"}>
             Supports plain text, JSON Lines, CSV, syslog, and mixed files up to 25 MB in total.
           </p>
@@ -125,17 +134,17 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
       />
 
       {selectedFiles.length > 0 && (
-        <ul className={"flex flex-col gap-1.5"}>
+        <ul className={"divide-y rounded-md border"}>
           {selectedFiles.map((file) => (
-            <li className={"flex items-center gap-2 rounded-md border px-3 py-2"} key={file.name}>
+            <li className={"flex items-center gap-3 py-1.5 pr-2 pl-4"} key={file.name}>
               <FileTextIcon className={"size-4 shrink-0 text-muted-foreground"} />
-              <span className={"flex-1 truncate font-mono text-sm"}>{file.name}</span>
-              <span className={"shrink-0 text-xs text-muted-foreground"}>{(file.size / 1024).toFixed(1)} KB</span>
+              <span className={"min-w-0 flex-1 truncate font-mono text-[13px]"}>{file.name}</span>
+              <span className={"shrink-0 text-xs text-muted-foreground tabular-nums"}>{formatFileSize(file.size)}</span>
               <Button
                 aria-label={`Remove ${file.name}`}
                 disabled={isUploading}
                 onClick={() => removeFile(file.name)}
-                size={"icon-xs"}
+                size={"icon-sm"}
                 variant={"ghost"}
               >
                 <XIcon />
@@ -147,8 +156,9 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
 
       {selectedFiles.length > 0 && (
         <div className={"flex items-center justify-between gap-3"}>
-          <p className={"text-xs text-muted-foreground"}>
-            {selectedFiles.length} {selectedFiles.length === 1 ? "file" : "files"} selected
+          <p className={"text-sm text-muted-foreground tabular-nums"}>
+            {plural(selectedFiles.length, "file")},{" "}
+            {formatFileSize(selectedFiles.reduce((total, file) => total + file.size, 0))}
           </p>
           <Button disabled={isUploading} onClick={() => void onUpload()} size={"sm"}>
             {isUploading ? <Spinner /> : <UploadIcon />}
@@ -167,20 +177,27 @@ export function UploadSection({ logGroupId, onUploadSuccess, onNavigateToProcess
 
       {queueOutcomes.length > 0 && (
         <Alert>
-          <CheckCircle2Icon className={"size-4 text-green-500"} />
-          <AlertTitle>Queued for Processing</AlertTitle>
-          <AlertDescription className={"flex flex-col gap-2"}>
-            <span>
-              {queueOutcomes.filter((outcome) => outcome.status === "queued").length} of {queueOutcomes.length}{" "}
-              {queueOutcomes.length === 1 ? "file" : "files"} queued for processing.
-              {queueOutcomes.some((outcome) => outcome.status !== "queued") && (
-                <span className={"text-destructive"}>
-                  {" "}
-                  {queueOutcomes.filter((outcome) => outcome.status !== "queued").length} failed.
-                </span>
-              )}
-            </span>
-            <Button className={"w-fit"} onClick={onNavigateToProcesses} size={"sm"} variant={"outline"}>
+          {failedOutcomes.length === 0 ? (
+            <CheckCircle2Icon className={"text-success!"} />
+          ) : (
+            <TriangleAlertIcon className={"text-warning!"} />
+          )}
+          <AlertTitle>
+            {queueOutcomes.length - failedOutcomes.length} of {plural(queueOutcomes.length, "file")} queued for
+            processing
+          </AlertTitle>
+          <AlertDescription className={"flex flex-col items-start gap-3"}>
+            {failedOutcomes.length > 0 && (
+              <ul className={"flex flex-col gap-1"}>
+                {failedOutcomes.map((outcome) => (
+                  <li className={"wrap-anywhere"} key={outcome.file_id}>
+                    <span className={"font-mono text-[13px] text-foreground"}>{outcome.filename}</span>:{" "}
+                    {outcome.error ?? "Could not be queued."}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <Button onClick={onNavigateToProcesses} size={"sm"} variant={"outline"}>
               View Processes
             </Button>
           </AlertDescription>

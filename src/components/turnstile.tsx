@@ -68,5 +68,6 @@ export function Turnstile({ onToken }: { onToken: (token: string | null) => void
     };
   }, []);
 
-  return <div ref={container} />;
+  // The widget is 65px tall. Holding that height keeps the button below from moving when it loads.
+  return <div className={"min-h-[65px]"} ref={container} />;
 }

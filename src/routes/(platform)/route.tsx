@@ -14,6 +14,7 @@ import {
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "#/components/ui/sidebar";
 import { Skeleton } from "#/components/ui/skeleton";
+import { cn } from "#/lib/utils";
 import { AppSidebar } from "#/routes/(platform)/-components/app-sidebar";
 import { PageHeaderProvider, usePageHeaderContext } from "#/routes/(platform)/-components/page-header-context";
 
@@ -45,14 +46,26 @@ function PlatformInner() {
   const breadcrumbNodes = useMemo(() => {
     return breadcrumbs.map((item, index) => {
       const isLast = index === breadcrumbs.length - 1;
+      // Small screens show the current page and its parent, which share the space left by the actions.
+      const isDistant = index < breadcrumbs.length - 2;
       return (
         <Fragment key={`${item.label}-${index}`}>
-          {index > 0 && <BreadcrumbSeparator />}
-          <BreadcrumbItem className={isLast ? "min-w-0" : "shrink-0"}>
+          {index > 0 && <BreadcrumbSeparator className={cn("shrink-0", !isLast && "max-md:hidden")} />}
+          <BreadcrumbItem
+            className={cn(
+              isLast ? "min-w-0" : index === 0 ? "shrink-0" : "min-w-10 md:max-w-64",
+              isDistant && "max-md:hidden",
+            )}
+          >
             {isLast || !item.href ? (
               <BreadcrumbPage className={"truncate"}>{item.label}</BreadcrumbPage>
             ) : (
-              <BreadcrumbLink asChild>
+              <BreadcrumbLink
+                asChild
+                className={
+                  "truncate rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 max-md:py-3"
+                }
+              >
                 <Link to={item.href}>{item.label}</Link>
               </BreadcrumbLink>
             )}

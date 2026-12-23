@@ -4,21 +4,19 @@ import { format } from "date-fns";
 import {
   AlertTriangleIcon,
   ChevronDownIcon,
-  ChevronUpIcon,
   DownloadIcon,
   FileSpreadsheetIcon,
   FileTextIcon,
   InfoIcon,
-  LightbulbIcon,
+  ListFilterIcon,
   RefreshCwIcon,
-  SparklesIcon,
   TableIcon,
+  XIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
-import { Badge } from "#/components/ui/badge";
 import { Button } from "#/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible";
 import {
@@ -55,14 +53,21 @@ import {
   type LogProcess,
   type TableSummaryResponse,
 } from "#/lib/logs";
+import { cn } from "#/lib/utils";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
+import { InsightList } from "#/routes/(platform)/logs/-components/insight-list";
+import { filterRows, parseLogTime } from "#/routes/(platform)/logs/-components/row-filters";
+import { SeverityBadge } from "#/routes/(platform)/logs/-components/severity-badge";
+import { TableDetailsDialog } from "#/routes/(platform)/logs/-components/table-details-dialog";
 import {
   formatFileSize,
   getTableDisplayName,
   inferTablesFromProcesses,
-  type TableColumn,
+  plural,
   type TableSummary,
 } from "#/routes/(platform)/logs/-components/table-summaries";
+
+const FILTER_LABEL_CLASS_NAME = "flex-col items-start gap-1.5 text-xs font-normal text-muted-foreground";
 
 export const Route = createFileRoute("/(platform)/logs/$id/$tableId")({
   head: () => ({ meta: [{ title: "Table - Logdog" }] }),
@@ -231,14 +236,19 @@ function LogTablePage() {
 
       <div className={"flex min-w-0 flex-1 flex-col gap-4 p-4"}>
         {hasLoadingState && (
-          <div className={"flex flex-col gap-3"}>
-            <Skeleton className={"h-24 w-full rounded-lg"} />
-            <Skeleton className={"h-72 w-full rounded-lg"} />
+          <div className={"flex flex-col gap-4"}>
+            <div className={"flex flex-col gap-2"}>
+              <Skeleton className={"h-6 w-56 max-w-full"} />
+              <Skeleton className={"h-4 w-80 max-w-full"} />
+            </div>
+            <Skeleton className={"h-24 w-full"} />
+            <Skeleton className={"h-9 w-full"} />
+            <Skeleton className={"h-96 w-full"} />
           </div>
         )}
 
         {!hasLoadingState && hasRequestError && (
-          <div className={"flex flex-col gap-2"}>
+          <div className={"flex flex-col items-start gap-3"}>
             {entryError !== null && (
               <Alert variant={"destructive"}>
                 <AlertTitle>Could Not Load the Log Group</AlertTitle>
@@ -285,41 +295,24 @@ function LogTablePage() {
         )}
 
         {!hasLoadingState && !hasRequestError && table !== null && (
-          <div className={"min-w-0"}>
-            <section className={"flex flex-col gap-3 rounded-md border p-4"}>
-              <div className={"flex items-start gap-3"}>
-                <FileTextIcon className={"mt-0.5 size-4 shrink-0 text-muted-foreground"} />
-                <div className={"flex flex-1 flex-col gap-1"}>
-                  <h2 className={"font-mono text-sm font-medium"}>{getTableDisplayName(table)}</h2>
-                  <p className={"text-xs text-muted-foreground"}>Table: {table.name}</p>
-                </div>
-                <div className={"ml-auto flex flex-wrap items-center justify-end gap-1.5"}>
-                  <Badge variant={"secondary"}>
-                    {table.columns.length} {table.columns.length === 1 ? "column" : "columns"}
-                  </Badge>
-                  <Badge variant={"secondary"}>
-                    {table.rowCount.toLocaleString()} {table.rowCount === 1 ? "row" : "rows"}
-                  </Badge>
-                </div>
-              </div>
-
-              <div className={"flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"}>
-                <span>
-                  Uploaded:{" "}
-                  <span className={"text-foreground"}>
-                    {table.sourceFile !== null
-                      ? format(new Date(table.sourceFile.created_at), "MMM d, yyyy 'at' h:mm a")
-                      : "Unknown"}
-                  </span>
-                </span>
-                <span>
-                  Size:{" "}
-                  <span className={"text-foreground"}>
-                    {table.sourceFile !== null ? formatFileSize(table.sourceFile.size) : "Unknown"}
-                  </span>
-                </span>
-              </div>
-            </section>
+          <div className={"flex min-w-0 flex-col gap-4"}>
+            <div className={"flex flex-col gap-1"}>
+              <h2 className={"text-lg leading-snug font-semibold wrap-anywhere"}>{table.name}</h2>
+              <ul className={"flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground tabular-nums"}>
+                {table.sourceFile !== null ? (
+                  <>
+                    <li className={"font-mono text-[13px] leading-5 wrap-anywhere"}>{table.sourceFile.name}</li>
+                    <li>{formatFileSize(table.sourceFile.size)}</li>
+                    <li>Uploaded {format(new Date(table.sourceFile.created_at), "MMM d, yyyy 'at' h:mm a")}</li>
+                  </>
+                ) : (
+                  <li>Source file unknown</li>
+                )}
+                <li>
+                  {plural(table.rowCount, "row")}, {plural(table.columns.length, "column")}
+                </li>
+              </ul>
+            </div>
 
             <AITableSummary entryId={id} tableName={table.id} />
 
@@ -347,7 +340,6 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
       const cached = await getTableSummary(entryId, tableName);
       if (cached !== null) {
         setSummary(cached);
-        setIsOpen(true);
         setIsLoading(false);
         return true;
       }
@@ -366,7 +358,6 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
     try {
       const result = await generateTableSummary(entryId, tableName);
       setSummary(result);
-      setIsOpen(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not generate the summary.";
       setError(message);
@@ -393,40 +384,36 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
     void generate();
   }, [generate]);
 
-  const severityColor = getSummarySeverityColor(summary?.severity ?? "");
-
   // Loading state
   if (isLoading || (isGenerating && summary === null)) {
     return (
-      <div className={"mt-2 flex flex-col gap-2 rounded-md border p-4"}>
-        <div className={"flex items-center gap-2"}>
-          <SparklesIcon className={"size-4 text-muted-foreground"} />
-          <span className={"text-sm font-medium"}>AI Summary</span>
-          <Spinner className={"ml-auto size-4"} />
+      <section aria-busy className={"flex flex-col gap-3 rounded-md border p-4"}>
+        <div className={"flex h-8 items-center gap-2"}>
+          <h3 className={"text-sm font-medium"}>AI Summary</h3>
+          <Spinner className={"size-4 text-muted-foreground"} />
         </div>
-        <div className={"flex flex-col gap-2 pl-6"}>
-          <Skeleton className={"h-4 w-full"} />
-          <Skeleton className={"h-4 w-3/4"} />
-          <Skeleton className={"h-4 w-1/2"} />
+        <div className={"flex flex-col gap-2"}>
+          <Skeleton className={"h-4 w-full max-w-prose"} />
+          <Skeleton className={"h-4 w-3/4 max-w-md"} />
         </div>
-      </div>
+      </section>
     );
   }
 
   // Error state (only shown if we have no summary at all)
   if (error !== null && summary === null) {
     return (
-      <div className={"mt-2 flex flex-col gap-2 rounded-md border p-4"}>
-        <div className={"flex items-center gap-2"}>
-          <SparklesIcon className={"size-4 text-muted-foreground"} />
-          <span className={"text-sm font-medium"}>AI Summary</span>
-        </div>
-        <p className={"text-xs text-destructive"}>{error}</p>
-        <Button disabled={isGenerating} onClick={handleRegenerate} size={"sm"} variant={"outline"}>
-          {isGenerating ? <Spinner className={"size-3"} /> : <RefreshCwIcon />}
-          Try Again
-        </Button>
-      </div>
+      <Alert>
+        <AlertTriangleIcon className={"text-destructive!"} />
+        <AlertTitle>Could Not Generate the AI Summary</AlertTitle>
+        <AlertDescription className={"flex flex-col items-start gap-3"}>
+          {error}
+          <Button disabled={isGenerating} onClick={handleRegenerate} size={"sm"} variant={"outline"}>
+            {isGenerating ? <Spinner data-icon={"inline-start"} /> : <RefreshCwIcon data-icon={"inline-start"} />}
+            Try Again
+          </Button>
+        </AlertDescription>
+      </Alert>
     );
   }
 
@@ -434,107 +421,53 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
     return null;
   }
 
-  // Collapsed state — show just the header and severity
+  const hasDetails =
+    summary.key_observations.length + summary.errors_or_anomalies.length + summary.next_actions.length > 0;
+
+  // The summary stays short, so the rows below it are in reach. The findings open on request.
   return (
-    <Collapsible className={"mt-2 rounded-md border"} onOpenChange={setIsOpen} open={isOpen}>
-      <div className={"flex items-center gap-2 px-4 py-3"}>
-        <CollapsibleTrigger asChild>
-          <button
-            className={
-              "flex flex-1 cursor-pointer items-center gap-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
-            }
+    <Collapsible asChild onOpenChange={setIsOpen} open={isOpen}>
+      <section className={"flex flex-col gap-2 rounded-md border p-4"}>
+        <div className={"flex items-center gap-3"}>
+          <h3 className={"text-sm font-medium"}>AI Summary</h3>
+          <SeverityBadge severity={summary.severity} />
+          <Button
+            aria-label={"Regenerate Summary"}
+            className={"ml-auto"}
+            disabled={isGenerating}
+            onClick={handleRegenerate}
+            size={"icon-sm"}
             type={"button"}
+            variant={"ghost"}
           >
-            <SparklesIcon className={"size-4 text-muted-foreground"} />
-            <span className={"text-sm font-medium"}>AI Summary</span>
-            <Badge className={severityColor.className} variant={severityColor.variant}>
-              {summary.severity.toUpperCase()}
-            </Badge>
-            {isOpen ? <ChevronUpIcon className={"ml-auto size-4"} /> : <ChevronDownIcon className={"ml-auto size-4"} />}
-          </button>
-        </CollapsibleTrigger>
-
-        <Button
-          disabled={isGenerating}
-          onClick={handleRegenerate}
-          size={"icon-sm"}
-          aria-label={"Regenerate Summary"}
-          type={"button"}
-          variant={"ghost"}
-        >
-          {isGenerating ? <Spinner className={"size-3"} /> : <RefreshCwIcon />}
-        </Button>
-      </div>
-
-      <CollapsibleContent>
-        <div className={"flex flex-col gap-4 px-4 pt-1 pb-4"}>
-          {/* Summary overview */}
-          <div className={"rounded-md bg-muted/40 px-3 py-2"}>
-            <p className={"text-sm leading-relaxed"}>{summary.summary}</p>
-          </div>
-
-          {/* Key observations */}
-          {summary.key_observations.length > 0 && (
-            <div className={"flex flex-col gap-1.5"}>
-              <h3 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
-                <SparklesIcon className={"size-3"} />
-                Key Observations
-              </h3>
-              <ul className={"flex list-disc flex-col gap-1 pl-5 text-sm"}>
-                {summary.key_observations.map((obs, index) => (
-                  <li key={index}>{obs}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Errors / Anomalies */}
-          {summary.errors_or_anomalies.length > 0 && (
-            <div className={"flex flex-col gap-1.5"}>
-              <h3 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
-                <AlertTriangleIcon className={"size-3"} />
-                Errors &amp; Anomalies
-              </h3>
-              <ul className={"flex list-disc flex-col gap-1 pl-5 text-sm text-destructive"}>
-                {summary.errors_or_anomalies.map((item, index) => (
-                  <li key={index}>{item}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Next actions */}
-          {summary.next_actions.length > 0 && (
-            <div className={"flex flex-col gap-1.5"}>
-              <h3 className={"flex items-center gap-1 text-xs font-medium text-muted-foreground"}>
-                <LightbulbIcon className={"size-3"} />
-                Next Actions
-              </h3>
-              <ul className={"flex list-disc flex-col gap-1 pl-5 text-sm"}>
-                {summary.next_actions.map((action, index) => (
-                  <li key={index}>{action}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+            {isGenerating ? <Spinner /> : <RefreshCwIcon />}
+          </Button>
         </div>
-      </CollapsibleContent>
+        <p className={"max-w-prose text-sm leading-relaxed"}>{summary.summary}</p>
+
+        {hasDetails && (
+          <>
+            <CollapsibleContent>
+              <div className={"grid gap-x-8 gap-y-4 py-2 lg:grid-cols-3"}>
+                <InsightList items={summary.key_observations} title={"Key Observations"} />
+                <InsightList items={summary.errors_or_anomalies} title={"Errors and Anomalies"} />
+                <InsightList items={summary.next_actions} title={"Next Actions"} />
+              </div>
+            </CollapsibleContent>
+            <CollapsibleTrigger asChild>
+              <Button className={"-ml-2.5 self-start text-muted-foreground"} size={"sm"} variant={"ghost"}>
+                {isOpen ? "Hide Details" : "Show Details"}
+                <ChevronDownIcon
+                  className={cn("transition-transform", isOpen && "rotate-180")}
+                  data-icon={"inline-end"}
+                />
+              </Button>
+            </CollapsibleTrigger>
+          </>
+        )}
+      </section>
     </Collapsible>
   );
-}
-
-function getSummarySeverityColor(severity: string) {
-  const normalized = severity.trim().toLowerCase();
-  if (normalized === "critical") {
-    return { className: "bg-red-600 text-white hover:bg-red-700", variant: "default" as const };
-  }
-  if (normalized === "high") {
-    return { className: "bg-orange-500 text-white hover:bg-orange-600", variant: "default" as const };
-  }
-  if (normalized === "medium") {
-    return { className: "bg-yellow-500 text-black hover:bg-yellow-600", variant: "default" as const };
-  }
-  return { className: "", variant: "secondary" as const };
 }
 
 function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: string }) {
@@ -555,12 +488,13 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
     [columnKeys, table.rows],
   );
   const [columnVisibility, setColumnVisibility] = useState<ColumnVisibilityState>(defaultColumnVisibility);
-  const [cellPreview, setCellPreview] = useState<{ title: string; value: unknown } | null>(null);
+  const [cellPreview, setCellPreview] = useState<CellPreview | null>(null);
   const [searchText, setSearchText] = useState("");
   const [timestampFrom, setTimestampFrom] = useState("");
   const [timestampTo, setTimestampTo] = useState("");
   const [fieldFilters, setFieldFilters] = useState<Record<string, string>>({});
   const [isExportingFiltered, setIsExportingFiltered] = useState(false);
+  const [areFiltersOpen, setAreFiltersOpen] = useState(false);
 
   useEffect(() => {
     setColumnVisibility(defaultColumnVisibility);
@@ -583,48 +517,22 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
     return preferred.filter((key) => columnKeys.includes(key));
   }, [columnKeys]);
 
-  const filteredRows = useMemo(() => {
-    const normalizedSearch = searchText.trim().toLowerCase();
-    const fromTime = parseTimestampInput(timestampFrom);
-    const toTime = parseTimestampInput(timestampTo);
+  const filteredRows = useMemo(
+    () => filterRows(table.rows, { search: searchText, fields: fieldFilters, from: timestampFrom, to: timestampTo }),
+    [fieldFilters, searchText, table.rows, timestampFrom, timestampTo],
+  );
 
-    return table.rows.filter((row) => {
-      if (normalizedSearch !== "") {
-        const serialized = safeSerialize(row).toLowerCase();
-        if (!serialized.includes(normalizedSearch)) {
-          return false;
-        }
-      }
+  const activeFilterCount = [timestampFrom, timestampTo, ...Object.values(fieldFilters)].filter(
+    (value) => value.trim() !== "",
+  ).length;
+  const isFiltered = activeFilterCount > 0 || searchText.trim() !== "";
 
-      for (const [key, value] of Object.entries(fieldFilters)) {
-        const normalizedFilter = value.trim().toLowerCase();
-        if (normalizedFilter === "") {
-          continue;
-        }
-        const actualValue = row[key];
-        const normalizedValue =
-          actualValue === null || actualValue === undefined ? "" : String(actualValue).toLowerCase();
-        if (!normalizedValue.includes(normalizedFilter)) {
-          return false;
-        }
-      }
-
-      if (fromTime !== null || toTime !== null) {
-        const rowTime = getRowTimestamp(row);
-        if (rowTime === null) {
-          return false;
-        }
-        if (fromTime !== null && rowTime < fromTime) {
-          return false;
-        }
-        if (toTime !== null && rowTime > toTime) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  }, [fieldFilters, searchText, table.rows, timestampFrom, timestampTo]);
+  const clearFilters = useCallback(() => {
+    setSearchText("");
+    setTimestampFrom("");
+    setTimestampTo("");
+    setFieldFilters({});
+  }, []);
 
   const onChangeFieldFilter = useCallback((field: string, value: string) => {
     setFieldFilters((previous) => ({
@@ -641,8 +549,8 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
           format,
           search: searchText,
           field_filters: fieldFilters,
-          timestamp_from: timestampFrom === "" ? undefined : timestampFrom,
-          timestamp_to: timestampTo === "" ? undefined : timestampTo,
+          timestamp_from: parseLogTime(timestampFrom)?.toISOString(),
+          timestamp_to: parseLogTime(timestampTo)?.toISOString(),
         });
         const filename = `${table.name}.filtered.${format}`;
         saveFile(blob, filename);
@@ -655,40 +563,47 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
     [entryId, fieldFilters, searchText, table.id, table.name, timestampFrom, timestampTo],
   );
 
+  const numericKeys = useMemo(
+    () => new Set(columnKeys.filter((key) => isNumericColumn(key, table.rows))),
+    [columnKeys, table.rows],
+  );
+
   const columns = useMemo<ColumnDef<DataTableFeatures, Record<string, unknown>>[]>(() => {
     return columnKeys.map((key) => ({
       id: key,
       accessorKey: key,
-      meta: { label: key },
+      meta: { label: key, align: numericKeys.has(key) ? "right" : undefined },
       header: ({ column }) => <DataTableColumnHeader column={column} title={key} />,
       cell: ({ getValue, row }) => {
         const value = getValue();
         const displayValue = formatTableCellValue(value);
+        const isEmptyValue = value === null || value === undefined;
 
         return (
           <button
-            className={
-              "block max-w-[36ch] cursor-pointer truncate text-left font-mono text-xs hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
-            }
-            onClick={() =>
+            className={cn(
+              "block max-w-[36ch] cursor-pointer truncate rounded-sm text-left font-mono text-xs outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50",
+              numericKeys.has(key) && "ml-auto",
+              isEmptyValue ? "text-muted-foreground" : getLevelClassName(key, displayValue),
+            )}
+            onClick={(event) =>
               setCellPreview({
-                title: `${key} · Row ${row.index + 1}`,
+                title: `${key}, row ${row.index + 1}`,
                 value,
+                opener: event.currentTarget,
               })
             }
             title={displayValue}
             type={"button"}
           >
-            <span className={value === null || value === undefined ? "text-muted-foreground" : undefined}>
-              {displayValue}
-            </span>
+            {displayValue}
           </button>
         );
       },
       enableHiding: true,
       enableSorting: true,
     }));
-  }, [columnKeys]);
+  }, [columnKeys, numericKeys]);
 
   if (table.rows.length === 0) {
     return (
@@ -706,81 +621,123 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
 
   return (
     <>
-      <div className={"my-2 flex w-full flex-wrap items-center gap-2 rounded-md border p-2"}>
-        <Input
-          aria-label={"Search Table"}
-          className={"h-8 w-full sm:w-56"}
-          onChange={(event) => setSearchText(event.target.value)}
-          placeholder={"Search Table"}
-          type={"search"}
-          value={searchText}
-        />
-
-        {filterableFieldKeys.map((fieldKey) => (
-          <Input
-            aria-label={`Filter by ${fieldKey}`}
-            className={"h-8 w-full sm:w-40"}
-            key={fieldKey}
-            onChange={(event) => onChangeFieldFilter(fieldKey, event.target.value)}
-            placeholder={`Filter by ${fieldKey}`}
-            value={fieldFilters[fieldKey] ?? ""}
-          />
-        ))}
-
-        <Label className={"w-full sm:w-auto"}>
-          From
-          <Input
-            className={"h-8 sm:w-52"}
-            onChange={(event) => setTimestampFrom(event.target.value)}
-            type={"datetime-local"}
-            value={timestampFrom}
-          />
-        </Label>
-        <Label className={"w-full sm:w-auto"}>
-          To
-          <Input
-            className={"h-8 sm:w-52"}
-            onChange={(event) => setTimestampTo(event.target.value)}
-            type={"datetime-local"}
-            value={timestampTo}
-          />
-        </Label>
-
-        <Badge className={"ml-auto"} variant={"secondary"}>
-          {filteredRows.length.toLocaleString()} of {table.rows.length.toLocaleString()} rows
-        </Badge>
-        {table.rowCount > table.rows.length && (
-          <p className={"w-full text-xs text-muted-foreground"}>
-            This page shows the first {table.rows.length.toLocaleString()} of {table.rowCount.toLocaleString()} rows.
-            Downloads and exports include every row.
-          </p>
-        )}
-      </div>
-
       <DataTable
         columns={columns}
         data={filteredRows}
+        gridLabel={getTableDisplayName(table)}
+        empty={
+          <span className={"flex flex-col items-center gap-3 py-6"}>
+            No rows match these filters.
+            <Button onClick={clearFilters} size={"sm"} variant={"outline"}>
+              Clear Filters
+            </Button>
+          </span>
+        }
         onColumnVisibilityChange={setColumnVisibility}
         onPaginationChange={setPagination}
         onSortingChange={setSorting}
         state={{ sorting, columnVisibility, pagination }}
         toolbar={(reactTable) => (
-          <div className={"flex flex-wrap items-center gap-2"}>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button disabled={isExportingFiltered} size={"sm"} variant={"outline"}>
-                  {isExportingFiltered ? <Spinner /> : <DownloadIcon />}
-                  Export Filtered
-                  <ChevronDownIcon />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align={"start"}>
-                <DropdownMenuItem onClick={() => void exportFiltered("csv")}>CSV</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void exportFiltered("json")}>JSON</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+          <div className={"flex flex-col gap-3"}>
+            <div className={"flex flex-wrap items-center gap-2"}>
+              <Input
+                aria-label={"Search Table"}
+                className={"h-8 min-w-0 flex-1 md:max-w-72"}
+                onChange={(event) => setSearchText(event.target.value)}
+                placeholder={"Search Table"}
+                type={"search"}
+                value={searchText}
+              />
+              <Button
+                aria-controls={"table-filters"}
+                aria-expanded={areFiltersOpen}
+                className={"md:hidden"}
+                onClick={() => setAreFiltersOpen((open) => !open)}
+                size={"sm"}
+                variant={"outline"}
+              >
+                <ListFilterIcon data-icon={"inline-start"} />
+                Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}
+              </Button>
+              <div className={"flex items-center gap-2 max-md:w-full md:ml-auto"}>
+                <p aria-live={"polite"} className={"mr-auto text-sm text-muted-foreground tabular-nums md:mr-2"}>
+                  {isFiltered
+                    ? `${filteredRows.length.toLocaleString("en-US")} of ${plural(table.rows.length, "row")}`
+                    : plural(table.rows.length, "row")}
+                </p>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button disabled={isExportingFiltered} size={"sm"} variant={"outline"}>
+                      {isExportingFiltered ? (
+                        <Spinner data-icon={"inline-start"} />
+                      ) : (
+                        <DownloadIcon data-icon={"inline-start"} />
+                      )}
+                      <span>
+                        Export<span className={"max-sm:sr-only"}> Filtered</span>
+                      </span>
+                      <ChevronDownIcon data-icon={"inline-end"} />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align={"end"}>
+                    <DropdownMenuItem onClick={() => void exportFiltered("csv")}>CSV</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => void exportFiltered("json")}>JSON</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <DataTableViewOptions className={"ml-0"} label={"Columns"} table={reactTable} />
+              </div>
+            </div>
 
-            <DataTableViewOptions className={"ml-0"} label={"Columns"} table={reactTable} />
+            <div
+              className={cn(
+                "grid grid-cols-1 gap-3 md:flex md:flex-wrap md:items-end",
+                !areFiltersOpen && "max-md:hidden",
+              )}
+              id={"table-filters"}
+            >
+              {filterableFieldKeys.map((fieldKey) => (
+                <Label className={FILTER_LABEL_CLASS_NAME} key={fieldKey}>
+                  <span className={"font-mono"}>{fieldKey}</span>
+                  <Input
+                    className={"h-8 text-foreground md:w-36"}
+                    onChange={(event) => onChangeFieldFilter(fieldKey, event.target.value)}
+                    placeholder={"Any"}
+                    value={fieldFilters[fieldKey] ?? ""}
+                  />
+                </Label>
+              ))}
+              <Label className={FILTER_LABEL_CLASS_NAME}>
+                From (UTC)
+                <Input
+                  className={"h-8 text-foreground md:w-52"}
+                  onChange={(event) => setTimestampFrom(event.target.value)}
+                  type={"datetime-local"}
+                  value={timestampFrom}
+                />
+              </Label>
+              <Label className={FILTER_LABEL_CLASS_NAME}>
+                To (UTC)
+                <Input
+                  className={"h-8 text-foreground md:w-52"}
+                  onChange={(event) => setTimestampTo(event.target.value)}
+                  type={"datetime-local"}
+                  value={timestampTo}
+                />
+              </Label>
+              {isFiltered && (
+                <Button onClick={clearFilters} size={"sm"} variant={"ghost"}>
+                  <XIcon data-icon={"inline-start"} />
+                  Clear Filters
+                </Button>
+              )}
+            </div>
+
+            {table.rowCount > table.rows.length && (
+              <p className={"text-sm text-muted-foreground"}>
+                This page shows the first {table.rows.length.toLocaleString("en-US")} of{" "}
+                {table.rowCount.toLocaleString("en-US")} rows. Downloads and exports include every row.
+              </p>
+            )}
           </div>
         )}
       />
@@ -788,6 +745,7 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
       {cellPreview !== null && (
         <CellValuePreviewDialog
           onClose={() => setCellPreview(null)}
+          opener={cellPreview.opener}
           title={cellPreview.title}
           value={cellPreview.value}
         />
@@ -796,7 +754,14 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
   );
 }
 
-function CellValuePreviewDialog({ onClose, title, value }: { onClose: () => void; title: string; value: unknown }) {
+type CellPreview = {
+  title: string;
+  value: unknown;
+  /** The cell that gets the focus back when the preview closes. */
+  opener: HTMLElement;
+};
+
+function CellValuePreviewDialog({ onClose, opener, title, value }: CellPreview & { onClose: () => void }) {
   const previewValue = getPreviewableJsonValue(value);
 
   return (
@@ -808,10 +773,13 @@ function CellValuePreviewDialog({ onClose, title, value }: { onClose: () => void
       }}
       open
     >
-      <DialogContent className={"flex max-h-[90vh] flex-col overflow-hidden sm:max-w-3xl"}>
-        <DialogHeader className={"shrink-0"}>
+      <DialogContent
+        className={"flex max-h-[85dvh] flex-col overflow-hidden sm:max-w-3xl"}
+        onCloseAutoFocus={() => opener.focus()}
+      >
+        <DialogHeader className={"shrink-0 pr-10"}>
           <DialogTitle>Cell Value</DialogTitle>
-          <DialogDescription>{title}</DialogDescription>
+          <DialogDescription className={"wrap-anywhere"}>{title}</DialogDescription>
         </DialogHeader>
 
         <div className={"min-h-0 flex-1 overflow-auto rounded-md border bg-muted/20 p-3"}>
@@ -831,7 +799,7 @@ function JsonTreeNode({ label, value, depth }: { label: string | null; value: un
 
   if (Array.isArray(value)) {
     return (
-      <div className={"space-y-1"}>
+      <div className={"flex flex-col gap-1"}>
         <div className={"font-mono text-xs"} style={indentation}>
           {label !== null && <span className={"text-muted-foreground"}>{label}: </span>}
           <span>[{value.length}]</span>
@@ -854,7 +822,7 @@ function JsonTreeNode({ label, value, depth }: { label: string | null; value: un
     const entries = Object.entries(value);
 
     return (
-      <div className={"space-y-1"}>
+      <div className={"flex flex-col gap-1"}>
         <div className={"font-mono text-xs"} style={indentation}>
           {label !== null && <span className={"text-muted-foreground"}>{label}: </span>}
           <span>{`{${entries.length}}`}</span>
@@ -881,57 +849,18 @@ function JsonTreeNode({ label, value, depth }: { label: string | null; value: un
   );
 }
 
-function TableDetailsDialog({ table, onClose }: { table: TableSummary; onClose: () => void }) {
-  return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (!open) {
-          onClose();
-        }
-      }}
-      open
-    >
-      <DialogContent className={"flex max-h-[90vh] flex-col overflow-hidden sm:max-w-2xl"}>
-        <DialogHeader className={"shrink-0"}>
-          <DialogTitle>{getTableDisplayName(table)}</DialogTitle>
-          <DialogDescription>
-            {table.name} · {table.columns.length} {table.columns.length === 1 ? "column" : "columns"} ·{" "}
-            {table.rowCount.toLocaleString()} {table.rowCount === 1 ? "row" : "rows"}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className={"min-h-0 flex-1 overflow-y-auto"}>
-          <div className={"flex flex-col divide-y rounded-md border"}>
-            {table.columns.map((column) => (
-              <ColumnDetailRow column={column} key={column.name} />
-            ))}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ColumnDetailRow({ column }: { column: TableColumn }) {
-  return (
-    <div className={"flex flex-col gap-1 px-3 py-2.5"}>
-      <div className={"flex items-center gap-2"}>
-        <span className={"font-mono text-sm font-medium"}>{column.name}</span>
-        <div className={"ml-auto flex shrink-0 items-center gap-1"}>
-          <Badge className={"font-mono text-xs"} variant={"outline"}>
-            {column.type}
-          </Badge>
-          {!column.nullable && (
-            <Badge className={"text-xs"} variant={"secondary"}>
-              NOT NULL
-            </Badge>
-          )}
-          {column.primary_key && <Badge className={"text-xs"}>PK</Badge>}
-        </div>
-      </div>
-      {column.description !== "" && <p className={"text-xs text-muted-foreground"}>{column.description}</p>}
-    </div>
-  );
+/** Errors and warnings stand out while scanning a column of levels. */
+function getLevelClassName(key: string, value: string) {
+  if (!/^(level|log_level|severity|status)$/i.test(key)) {
+    return undefined;
+  }
+  if (/^(error|err|critical|crit|fatal|alarm|fail|failed)$/i.test(value)) {
+    return "text-destructive";
+  }
+  if (/^(warn|warning)$/i.test(value)) {
+    return "text-warning";
+  }
+  return undefined;
 }
 
 function safeSerialize(value: unknown) {
@@ -940,34 +869,6 @@ function safeSerialize(value: unknown) {
   } catch {
     return "[unserializable value]";
   }
-}
-
-function parseTimestampInput(value: string) {
-  const trimmed = value.trim();
-  if (trimmed === "") {
-    return null;
-  }
-
-  const date = new Date(trimmed);
-  if (Number.isNaN(date.valueOf())) {
-    return null;
-  }
-  return date;
-}
-
-function getRowTimestamp(row: Record<string, unknown>) {
-  for (const key of ["timestamp", "ts", "time"]) {
-    const value = row[key];
-    if (typeof value !== "string") {
-      continue;
-    }
-
-    const parsed = new Date(value);
-    if (!Number.isNaN(parsed.valueOf())) {
-      return parsed;
-    }
-  }
-  return null;
 }
 
 function getDefaultColumnVisibility(columnKeys: string[], rows: Record<string, unknown>[]) {
@@ -1007,6 +908,21 @@ function isEmptyColumn(key: string, rows: Record<string, unknown>[]) {
   }
 
   return rows.every((row) => row[key] === null || row[key] === undefined || row[key] === "");
+}
+
+/** Most parsers store numbers as text, so the values decide. An identifier made of digits is not a quantity. */
+function isNumericColumn(key: string, rows: Record<string, unknown>[]) {
+  if (/(^|_)id$/i.test(key)) {
+    return false;
+  }
+
+  const values = rows.map((row) => row[key]).filter((value) => value !== null && value !== undefined && value !== "");
+  return (
+    values.length > 0 &&
+    values.every(
+      (value) => typeof value === "number" || (typeof value === "string" && /^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(value)),
+    )
+  );
 }
 
 function getPreviewableJsonValue(value: unknown) {

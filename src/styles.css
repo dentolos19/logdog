@@ -31,6 +31,8 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -47,8 +49,8 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --font-sans: Inter, sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-sans: "Inter Variable", Inter, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --font-serif: "Source Serif 4", serif;
   --radius: 0.375rem;
   --tracking-tighter: calc(var(--tracking-normal) - 0.05em);
@@ -90,10 +92,12 @@
   --secondary: #404040;
   --secondary-foreground: #f4f4f4;
   --muted: #2b2b2b;
-  --muted-foreground: #cfcfcf;
+  --muted-foreground: #b0b0b0;
   --accent: #f9f618;
   --accent-foreground: #141414;
-  --destructive: oklch(0.6368 0.2078 25.3313);
+  --destructive: oklch(0.704 0.191 22.216);
+  --success: #22c55e;
+  --warning: #f59e0b;
   --border: #404040;
   --input: #404040;
   --ring: #f9f618;
@@ -168,4 +172,21 @@ body {
 
 [data-sonner-toaster][data-y-position="bottom"] {
   margin-bottom: var(--concept-notice-height);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  /* A spinner that stands still looks like a stalled app, so it turns slowly instead. */
+  .animate-spin {
+    animation-duration: 3s !important;
+    animation-iteration-count: infinite !important;
+  }
 }

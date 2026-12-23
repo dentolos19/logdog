@@ -1,5 +1,3 @@
-import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
-
 type StatItem = {
   label: string;
   value: string | number;
@@ -12,18 +10,16 @@ type WidgetStatsProps = {
 
 export function WidgetStats({ stats }: WidgetStatsProps) {
   return (
-    <div className={"grid grid-cols-2 gap-3 sm:grid-cols-3"}>
+    <dl className={"grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3"}>
       {stats.map((stat) => (
-        <Card key={stat.label}>
-          <CardHeader className={"pb-2"}>
-            <CardTitle className={"text-xs font-medium text-muted-foreground"}>{stat.label}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className={"text-2xl font-bold"}>{stat.value}</div>
-            {stat.description && <p className={"mt-1 text-xs text-muted-foreground"}>{stat.description}</p>}
-          </CardContent>
-        </Card>
+        <div className={"flex min-w-0 flex-col gap-0.5"} key={stat.label}>
+          <dt className={"text-xs text-muted-foreground"}>{stat.label}</dt>
+          <dd className={"text-xl font-semibold wrap-anywhere tabular-nums"}>
+            {typeof stat.value === "number" ? stat.value.toLocaleString("en-US") : stat.value}
+          </dd>
+          {stat.description && <dd className={"text-xs text-muted-foreground"}>{stat.description}</dd>}
+        </div>
       ))}
-    </div>
+    </dl>
   );
 }

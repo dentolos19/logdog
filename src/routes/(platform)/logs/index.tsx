@@ -3,6 +3,7 @@ import { ChevronRightIcon, PlusIcon, ScrollTextIcon } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import {
   Dialog,
@@ -19,6 +20,7 @@ import { Skeleton } from "#/components/ui/skeleton";
 import { Spinner } from "#/components/ui/spinner";
 import { createLogGroup, listLogGroups, type LogGroup } from "#/lib/logs";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
+import { plural } from "#/routes/(platform)/logs/-components/table-summaries";
 
 export const Route = createFileRoute("/(platform)/logs/")({
   head: () => ({ meta: [{ title: "Logs - Logdog" }] }),
@@ -141,28 +143,24 @@ function LogsPage() {
         {groups === null && fetchError === null && (
           <div className={"flex flex-col gap-2"}>
             {[1, 2, 3].map((index) => (
-              <div className={"flex items-center gap-4 rounded-md border p-4"} key={index}>
-                <div className={"flex flex-col gap-1.5"}>
-                  <Skeleton className={"h-4 w-40"} />
-                  <Skeleton className={"h-3 w-24"} />
-                </div>
-                <div className={"ml-auto flex items-center gap-3"}>
-                  <Skeleton className={"h-3 w-16"} />
-                  <Skeleton className={"h-3 w-16"} />
-                  <Skeleton className={"size-4 rounded-full"} />
-                </div>
+              <div className={"flex h-[70px] flex-col justify-center gap-2 rounded-md border px-4"} key={index}>
+                <Skeleton className={"h-4 w-40"} />
+                <Skeleton className={"h-3 w-56 max-w-full"} />
               </div>
             ))}
           </div>
         )}
 
         {fetchError !== null && (
-          <div className={"flex flex-col items-center gap-4 py-12 text-center"}>
-            <p className={"text-sm text-destructive"}>{fetchError}</p>
-            <Button onClick={() => void fetchGroups()} size={"sm"} variant={"outline"}>
-              Try Again
-            </Button>
-          </div>
+          <Alert variant={"destructive"}>
+            <AlertTitle>Could Not Load the Log Groups</AlertTitle>
+            <AlertDescription className={"flex flex-col items-start gap-3"}>
+              {fetchError}
+              <Button onClick={() => void fetchGroups()} size={"sm"} variant={"outline"}>
+                Try Again
+              </Button>
+            </AlertDescription>
+          </Alert>
         )}
 
         {groups !== null && groups.length === 0 && (
@@ -185,30 +183,32 @@ function LogsPage() {
           <div className={"flex flex-col gap-2"}>
             {groups.map((group) => (
               <Link
-                className={"group flex items-center gap-4 rounded-md border p-4 transition-colors hover:bg-accent/50"}
+                className={
+                  "group flex items-center gap-4 rounded-md border px-4 py-3 transition-colors outline-none hover:border-muted-foreground/50 hover:bg-muted/50 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                }
                 key={group.id}
                 params={{ id: group.id }}
                 to={"/logs/$id"}
               >
-                <div className={"flex min-w-0 flex-col gap-0.5"}>
-                  <span className={"truncate text-sm font-medium"}>{group.name}</span>
-                  <span className={"text-xs text-muted-foreground"}>
-                    {new Date(group.created_at).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
+                <div className={"flex min-w-0 flex-1 flex-col gap-1"}>
+                  <span className={"line-clamp-2 font-medium wrap-anywhere"}>{group.name}</span>
+                  <span className={"flex flex-wrap gap-x-4 text-xs text-muted-foreground tabular-nums"}>
+                    <span>{plural(group.file_count, "file")}</span>
+                    <span>{plural(group.table_count, "table")}</span>
+                    <span>
+                      Created{" "}
+                      {new Date(group.created_at).toLocaleDateString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}
+                    </span>
                   </span>
                 </div>
-                <div className={"ml-auto flex shrink-0 items-center gap-3 text-xs text-muted-foreground tabular-nums"}>
-                  <span>
-                    {group.file_count} file{group.file_count !== 1 ? "s" : ""}
-                  </span>
-                  <span>
-                    {group.table_count} table{group.table_count !== 1 ? "s" : ""}
-                  </span>
-                  <ChevronRightIcon className={"size-4 transition-transform group-hover:translate-x-0.5"} />
-                </div>
+                <ChevronRightIcon
+                  aria-hidden
+                  className={"size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"}
+                />
               </Link>
             ))}
           </div>

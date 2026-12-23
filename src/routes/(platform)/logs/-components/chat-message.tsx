@@ -55,10 +55,23 @@ function MarkdownMessage({ content, isUser }: { content: string; isUser: boolean
       className={cn("text-sm leading-relaxed", isUser ? "streamdown-user" : "streamdown-assistant")}
       // Log contents reach the AI, so an image address could carry data to another site.
       disallowedElements={["img"]}
+      mermaid={{ errorComponent: DiagramError }}
       plugins={{ mermaid }}
     >
       {content}
     </Streamdown>
+  );
+}
+
+function DiagramError({ chart, retry }: { chart: string; retry: () => void }) {
+  return (
+    <div className={"flex flex-col items-start gap-3 rounded-md border p-3"}>
+      <p>This diagram could not be drawn.</p>
+      <pre className={"w-full font-mono text-xs wrap-anywhere whitespace-pre-wrap text-muted-foreground"}>{chart}</pre>
+      <Button onClick={retry} size={"sm"} variant={"outline"}>
+        Try Again
+      </Button>
+    </div>
   );
 }
 

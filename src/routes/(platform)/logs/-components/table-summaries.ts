@@ -114,6 +114,10 @@ export function getTableDisplayName(table: TableSummary) {
   return table.name;
 }
 
+export function plural(count: number, noun: string) {
+  return `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 export function formatFileSize(bytes: number) {
   const bytesPerKilobyte = 1024;
   const bytesPerMegabyte = bytesPerKilobyte * 1024;

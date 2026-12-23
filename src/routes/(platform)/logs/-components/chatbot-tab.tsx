@@ -199,6 +199,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
 
   const hydratedMessagesRef = useRef<UIMessage[]>([]);
   const hasHydratedRef = useRef(false);
+  const wasLoadingRef = useRef(false);
   const inputTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const { messages, sendMessage, setMessages, stop, isLoading, status, error } = useChat({
@@ -379,12 +380,16 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
       });
   }, [lastMessageIsAssistant, isLoading, isHydrating, entryId, visibleMessages, tables.length]);
 
-  // Focus input after streaming completes
+  // The input is disabled during a response, so it gets the focus back afterwards. A saved chat that
+  // only loaded leaves the focus alone, or a phone would open its keyboard over the messages.
   useEffect(() => {
-    if (!isLoading && hasMessages && inputTextareaRef.current) {
-      inputTextareaRef.current.focus();
+    if (isLoading) {
+      wasLoadingRef.current = true;
+    } else if (wasLoadingRef.current) {
+      wasLoadingRef.current = false;
+      inputTextareaRef.current?.focus();
     }
-  }, [isLoading, hasMessages]);
+  }, [isLoading]);
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -457,7 +462,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
         </MessageScroller>
       </MessageScrollerProvider>
 
-      <div className="shrink-0 bg-background px-4 pb-5">
+      <div className="shrink-0 bg-background px-4 pt-2 pb-4">
         <div className="mx-auto flex max-w-4xl flex-col gap-3">
           {hasMessages && !isLoading && (isGeneratingSuggestions || aiSuggestions.length > 0) && (
             <div className="flex flex-wrap items-center gap-2">
@@ -501,7 +506,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
                 value={draftMessage}
               />
               <InputGroupAddon align="block-end">
-                <span className="text-xs">Enter to send · Shift+Enter for a new line</span>
+                <span className="text-xs pointer-coarse:hidden">Enter to send, Shift+Enter for a new line</span>
                 <div className="ml-auto flex items-center gap-1">
                   {hasMessages && (
                     <InputGroupButton

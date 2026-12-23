@@ -1,6 +1,15 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 
-import { clearAuthTokens, getMe, getRefreshToken, login, logout, refreshTokens, register } from "#/lib/auth";
+import {
+  clearAuthTokens,
+  getAccessToken,
+  getMe,
+  getRefreshToken,
+  login,
+  logout,
+  refreshTokens,
+  register,
+} from "#/lib/auth";
 
 type AuthUser = {
   id: string;
@@ -47,7 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const restore = async () => {
-      const me = (await fetchCurrentUser()) ?? (await refreshSession());
+      // Without a token the answer is known, so a visitor's page does not ask the server.
+      const me = (getAccessToken() === null ? null : await fetchCurrentUser()) ?? (await refreshSession());
       if (me === null) {
         setUser(null);
       }

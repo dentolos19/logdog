@@ -3,6 +3,9 @@ import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieCh
 
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "#/components/ui/chart";
 
+// Recharts sets its own gray inline, which is too dark to read on this background.
+const AXIS_TICK = { fontSize: 11, style: { fill: "var(--muted-foreground)" } };
+
 type WidgetChartProps = {
   chart_type: "bar" | "line" | "pie";
   data: Record<string, unknown>[];
@@ -34,16 +37,16 @@ export function WidgetChart({ chart_type, data, x_key, y_key, title }: WidgetCha
         {chart_type === "bar" ? (
           <BarChart accessibilityLayer data={sanitizedData}>
             <CartesianGrid vertical={false} />
-            <XAxis axisLine={false} dataKey={"name"} tick={{ fontSize: 11 }} tickLine={false} tickMargin={8} />
-            <YAxis axisLine={false} tick={{ fontSize: 11 }} tickLine={false} />
+            <XAxis axisLine={false} dataKey={"name"} tick={AXIS_TICK} tickLine={false} tickMargin={8} />
+            <YAxis axisLine={false} tick={AXIS_TICK} tickLine={false} />
             <ChartTooltip content={<ChartTooltipContent />} />
             <Bar dataKey={"value"} fill={"var(--color-value)"} radius={[4, 4, 0, 0]} />
           </BarChart>
         ) : chart_type === "line" ? (
           <LineChart accessibilityLayer data={sanitizedData}>
             <CartesianGrid vertical={false} />
-            <XAxis axisLine={false} dataKey={"name"} tick={{ fontSize: 11 }} tickLine={false} tickMargin={8} />
-            <YAxis axisLine={false} tick={{ fontSize: 11 }} tickLine={false} />
+            <XAxis axisLine={false} dataKey={"name"} tick={AXIS_TICK} tickLine={false} tickMargin={8} />
+            <YAxis axisLine={false} tick={AXIS_TICK} tickLine={false} />
             <ChartTooltip content={<ChartTooltipContent />} />
             <Line dataKey={"value"} dot={false} stroke={"var(--color-value)"} strokeWidth={2} />
           </LineChart>

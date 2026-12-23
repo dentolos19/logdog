@@ -179,10 +179,11 @@ function LogGroupPage() {
     setActiveTab((previous) => (previous === nextTab ? previous : nextTab));
   }, [search.tab]);
 
+  const hasActiveProcesses = processes.some(
+    (process) => process.status === "queued" || process.status === "processing",
+  );
+
   useEffect(() => {
-    const hasActiveProcesses = processes.some(
-      (process) => process.status === "queued" || process.status === "processing",
-    );
     if (!hasActiveProcesses) {
       return;
     }
@@ -192,7 +193,7 @@ function LogGroupPage() {
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [processes, fetchProcesses]);
+  }, [hasActiveProcesses, fetchProcesses]);
 
   const openRenameDialog = () => {
     setRenameName(group?.name ?? "");
@@ -387,18 +388,26 @@ function LogGroupPage() {
 
       <div className={"flex min-h-0 min-w-0 flex-1 flex-col gap-6 overflow-hidden"}>
         {group === null && fetchError === null && (
-          <div className={"flex flex-col gap-6 p-4"}>
-            <Skeleton className={"h-28 w-full rounded-lg"} />
-            <Skeleton className={"h-48 w-full rounded-lg"} />
+          <div className={"flex flex-col gap-4"}>
+            <Skeleton className={"h-9 w-full rounded-none max-md:h-[50px]"} />
+            <div className={"flex flex-col gap-4 px-4"}>
+              <Skeleton className={"h-16 w-full"} />
+              <Skeleton className={"h-64 w-full"} />
+            </div>
           </div>
         )}
 
         {fetchError !== null && (
-          <div className={"flex flex-col items-center gap-4 py-12 text-center"}>
-            <p className={"text-sm text-destructive"}>{fetchError}</p>
-            <Button onClick={() => void fetchGroup()} size={"sm"} variant={"outline"}>
-              Try Again
-            </Button>
+          <div className={"p-4"}>
+            <Alert variant={"destructive"}>
+              <AlertTitle>Could Not Load the Log Group</AlertTitle>
+              <AlertDescription className={"flex flex-col items-start gap-3"}>
+                {fetchError}
+                <Button onClick={() => void fetchGroup()} size={"sm"} variant={"outline"}>
+                  Try Again
+                </Button>
+              </AlertDescription>
+            </Alert>
           </div>
         )}
 
@@ -406,22 +415,24 @@ function LogGroupPage() {
           <Tabs className={"h-full gap-0"} onValueChange={onTabChange} value={activeTab}>
             <TabsList className={"w-full rounded-none border-b bg-sidebar"}>
               <TabsTrigger value={"data"}>Data</TabsTrigger>
-              <TabsTrigger value={"processes"}>Processes</TabsTrigger>
+              <TabsTrigger value={"processes"}>
+                Processes
+                {hasActiveProcesses && <Spinner aria-label={"Processing Files"} className={"size-3.5"} />}
+              </TabsTrigger>
               <TabsTrigger value={"chat"}>Chat</TabsTrigger>
               {hasTables && <TabsTrigger value={"report"}>Report</TabsTrigger>}
             </TabsList>
 
-            <TabsContent className={"flex flex-col gap-6 overflow-y-auto p-4"} value={"data"}>
+            <TabsContent className={"flex flex-col gap-4 overflow-y-auto p-4"} value={"data"}>
               <UploadSection
+                compact={hasTables}
                 logGroupId={id}
                 onNavigateToProcesses={() => onTabChange("processes")}
                 onUploadSuccess={onUploadSuccess}
               />
 
               <section className={"flex flex-col gap-3"}>
-                <div className={"flex items-center gap-2"}>
-                  <h2 className={"text-sm font-semibold"}>Tables</h2>
-                </div>
+                <h2 className={"text-sm font-semibold"}>Tables</h2>
                 {filesError !== null && (
                   <Alert variant={"destructive"}>
                     <AlertTitle>Could Not Load File Details</AlertTitle>
@@ -458,11 +469,10 @@ function LogGroupPage() {
             </TabsContent>
 
             <TabsContent className={"flex flex-col gap-3 overflow-y-auto p-4"} value={"processes"}>
-              <div className={"flex items-center gap-2"}>
-                <h2 className={"text-sm font-semibold"}>Processes</h2>
-              </div>
+              <h2 className={"sr-only"}>Processes</h2>
               <ProcessesTab
                 error={processesError}
+                files={files}
                 isLoading={processesLoading}
                 onReload={() => void fetchProcesses()}
                 onRetryProcess={onRetryProcess}

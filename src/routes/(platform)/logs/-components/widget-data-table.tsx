@@ -6,7 +6,9 @@ import { Button } from "#/components/ui/button";
 import { type DataTableFeatures, dataTableFeatures } from "#/components/ui/data-table";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
 import { saveFile } from "#/lib/download";
+import { cn } from "#/lib/utils";
 import { toCsvValue } from "#/lib/widgets";
+import { plural } from "#/routes/(platform)/logs/-components/table-summaries";
 
 type WidgetDataTableProps = {
   columns: string[];
@@ -17,6 +19,18 @@ type WidgetDataTableProps = {
 export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
 
+  // A column of numbers lines up on the right, like in the full tables.
+  const numericColumns = useMemo(
+    () =>
+      new Set(
+        columns.filter((_, index) => {
+          const values = rows.map((row) => row[index]).filter((value) => value !== null && value !== undefined);
+          return values.length > 0 && values.every((value) => typeof value === "number");
+        }),
+      ),
+    [columns, rows],
+  );
+
   const columnDefs = useMemo<ColumnDef<DataTableFeatures, Record<string, unknown>>[]>(
     () =>
       columns.map((col) => ({
@@ -25,7 +39,7 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
         cell: ({ getValue }) => {
           const value = getValue();
           if (value === null || value === undefined) {
-            return <span className={"text-muted-foreground"}>—</span>;
+            return <span className={"text-muted-foreground"}>null</span>;
           }
           return String(value);
         },
@@ -71,7 +85,7 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
       <div className={"flex items-center justify-between"}>
         {title && <span className={"text-sm font-medium"}>{title}</span>}
         <Button className={"ml-auto"} onClick={handleDownloadCsv} size={"sm"} variant={"ghost"}>
-          <DownloadIcon />
+          <DownloadIcon data-icon={"inline-start"} />
           CSV
         </Button>
       </div>
@@ -82,16 +96,20 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
-                  <TableHead key={header.id}>
+                  <TableHead className={cn(numericColumns.has(header.column.id) && "text-right")} key={header.id}>
                     <Button
-                      className={"-ml-2.5"}
+                      className={cn("font-mono text-xs", numericColumns.has(header.column.id) ? "-mr-2" : "-ml-2.5")}
                       onClick={header.column.getToggleSortingHandler()}
                       size={"sm"}
                       variant={"ghost"}
                     >
                       {flexRender(header.column.columnDef.header, header.getContext())}
-                      {header.column.getIsSorted() === "asc" && <ArrowUpIcon className={"size-3"} />}
-                      {header.column.getIsSorted() === "desc" && <ArrowDownIcon className={"size-3"} />}
+                      {header.column.getIsSorted() === "asc" && (
+                        <ArrowUpIcon className={"text-primary"} data-icon={"inline-end"} />
+                      )}
+                      {header.column.getIsSorted() === "desc" && (
+                        <ArrowDownIcon className={"text-primary"} data-icon={"inline-end"} />
+                      )}
                     </Button>
                   </TableHead>
                 ))}
@@ -109,7 +127,15 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
               table.getRowModel().rows.map((row) => (
                 <TableRow key={row.id}>
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
+                    <TableCell
+                      className={cn(
+                        "font-mono text-xs",
+                        numericColumns.has(cell.column.id) && "text-right tabular-nums",
+                      )}
+                      key={cell.id}
+                    >
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </TableCell>
                   ))}
                 </TableRow>
               ))
@@ -119,32 +145,32 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
       </div>
 
       <div className={"flex items-center justify-between"}>
-        <span className={"text-xs text-muted-foreground"}>
-          {rows.length} row{rows.length === 1 ? "" : "s"}
-        </span>
-        <div className={"flex items-center gap-1"}>
-          <Button
-            aria-label={"Previous Page"}
-            disabled={!table.getCanPreviousPage()}
-            onClick={() => table.previousPage()}
-            size={"icon-sm"}
-            variant={"outline"}
-          >
-            <ChevronLeftIcon />
-          </Button>
-          <span className={"px-2 text-xs text-muted-foreground"}>
-            {table.store.state.pagination.pageIndex + 1} / {Math.max(table.getPageCount(), 1)}
-          </span>
-          <Button
-            aria-label={"Next Page"}
-            disabled={!table.getCanNextPage()}
-            onClick={() => table.nextPage()}
-            size={"icon-sm"}
-            variant={"outline"}
-          >
-            <ChevronRightIcon />
-          </Button>
-        </div>
+        <span className={"text-xs text-muted-foreground tabular-nums"}>{plural(rows.length, "row")}</span>
+        {table.getPageCount() > 1 && (
+          <div className={"flex items-center gap-1"}>
+            <Button
+              aria-label={"Previous Page"}
+              disabled={!table.getCanPreviousPage()}
+              onClick={() => table.previousPage()}
+              size={"icon-sm"}
+              variant={"outline"}
+            >
+              <ChevronLeftIcon />
+            </Button>
+            <span className={"px-2 text-xs text-muted-foreground tabular-nums"}>
+              {table.store.state.pagination.pageIndex + 1} / {Math.max(table.getPageCount(), 1)}
+            </span>
+            <Button
+              aria-label={"Next Page"}
+              disabled={!table.getCanNextPage()}
+              onClick={() => table.nextPage()}
+              size={"icon-sm"}
+              variant={"outline"}
+            >
+              <ChevronRightIcon />
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );
