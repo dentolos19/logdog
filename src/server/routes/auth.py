@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -19,6 +20,9 @@ ACCESS_TOKEN_EXPIRES_MINUTES = 30
 REFRESH_TOKEN_EXPIRES_DAYS = 7
 JWT_ALGORITHM = "HS256"
 MAX_BCRYPT_PASSWORD_BYTES = 72
+MIN_PASSWORD_LENGTH = 8
+MAX_EMAIL_LENGTH = 254
+EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -246,15 +250,17 @@ def get_current_user(
 )
 def register(payload: RegisterRequest, database: Database = Depends(get_database)):
     normalized_email = _normalize_email(payload.email)
-    if not normalized_email:
+    if len(normalized_email) > MAX_EMAIL_LENGTH or not EMAIL.fullmatch(
+        normalized_email
+    ):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Email must not be empty.",
+            detail="Enter a valid email address.",
         )
-    if not payload.password:
+    if len(payload.password) < MIN_PASSWORD_LENGTH:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Password must not be empty.",
+            detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters.",
         )
     if len(payload.password.encode("utf-8")) > MAX_BCRYPT_PASSWORD_BYTES:
         raise HTTPException(

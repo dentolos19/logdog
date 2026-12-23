@@ -169,8 +169,8 @@ class ArchiveTests(unittest.TestCase):
             orchestrator._decode_payload(sample.name, sample.read_bytes())
 
 
-class UploadTests(unittest.IsolatedAsyncioTestCase):
-    async def test_rejected_batch_does_not_persist_earlier_files(self):
+class UploadTests(unittest.TestCase):
+    def test_rejected_batch_does_not_persist_earlier_files(self):
         group = SimpleNamespace(id=uuid4())
         files = [
             UploadFile(filename="first.log", file=io.BytesIO(b"123")),
@@ -183,7 +183,7 @@ class UploadTests(unittest.IsolatedAsyncioTestCase):
             self.assertRaises(HTTPException) as raised,
         ):
             user = Row(id=str(uuid4()), email="test@example.test", password="unused")
-            await logs.upload_log_files(str(group.id), files, user, Mock())
+            logs.upload_log_files(str(group.id), files, user, Mock())
         self.assertEqual(raised.exception.status_code, 413)
         upload.assert_not_called()
 

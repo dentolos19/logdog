@@ -40,4 +40,4 @@ Registration requires a Cloudflare Turnstile token, and sign-in, registration, A
 
 ## Runtime Configuration
 
-The `logdog-backend` container runs one `standard-1` instance, named `singleton`, which sleeps after ten minutes without requests. Parse jobs run on a thread pool inside it, so a restart mid-parse leaves its process `processing`; the user can start the parse again.
+The `logdog-backend` container runs one `standard-1` instance, named `singleton`, which sleeps after ten minutes without requests. Parse jobs run on a thread pool inside it, so a restart interrupts them. When the server starts, it marks the processes left `queued` or `processing` as failed, and the user can start the parse again.

@@ -8,6 +8,7 @@ import os
 import re
 import time
 import uuid
+from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
@@ -26,6 +27,7 @@ from fastapi import (
 )
 from fastapi.responses import Response, StreamingResponse
 from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.chart import BarChart, Reference
 from openpyxl.styles import Font
 from pydantic import BaseModel, Field
@@ -51,17 +53,17 @@ class MessageResponse(BaseModel):
 
 
 class CreateLogGroupRequest(BaseModel):
-    name: str
+    name: str = Field(max_length=200)
     profile_name: str | None = "default"
 
 
 class UpdateLogGroupRequest(BaseModel):
-    name: str
+    name: str = Field(max_length=200)
     profile_name: str | None = None
 
 
 class CreateProcessRequest(BaseModel):
-    file_ids: list[str] | None = None
+    file_ids: list[str] | None = Field(default=None, max_length=1000)
 
 
 class LogGroupResponse(BaseModel):
@@ -130,8 +132,8 @@ class ReplaceMessagesResponse(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    message: str
-    history: list[dict[str, Any]] = Field(default_factory=list)
+    message: str = Field(max_length=20_000)
+    history: list[dict[str, Any]] = Field(default_factory=list, max_length=500)
 
 
 class LogInsightReport(BaseModel):
@@ -208,9 +210,16 @@ _MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE = int(
 # Chat message limits.
 _MAX_PERSISTED_MESSAGES = 500
 _MAX_MESSAGE_CONTENT_LENGTH = 100000
+_MAX_MESSAGE_PAYLOAD_LENGTH = 700_000
+
+# What the AI model may read of a log group in one request.
+_MAX_CONTEXT_ROW_LENGTH = 2000
+_MAX_CONTEXT_LENGTH = 60_000
 
 
 QUERY_RESULT_LIMIT = _SQL_RESULT_LIMIT
+
+QUEUE_FAILED = "The file could not be queued for parsing. Try again."
 
 
 def _quote_identifier(identifier: str) -> str:
@@ -234,7 +243,8 @@ def _require_owned_table(database: Database, group_id: str, table_name: str) -> 
 
 
 def _content_disposition_attachment(filename: str) -> str:
-    fallback = re.sub(r'[\\/\r\n"]+', "_", filename).strip() or "download"
+    # Header values are Latin-1, so other characters only appear in the encoded name.
+    fallback = re.sub(r'[^\x20-\x7e]+|[\\/"]+', "_", filename).strip() or "download"
     fallback = fallback[:120]
     encoded = quote(filename, safe="")
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}"
@@ -668,14 +678,36 @@ def _get_table_records(
     return group_rows_by_extra(records)
 
 
-def _serialize_value(value: Any) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, uuid.UUID):
-        return str(value)
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, ensure_ascii=True)
-    return str(value)
+def _csv_value(value: Any) -> str:
+    """The value as CSV text that a spreadsheet does not run as a formula."""
+    text = str(_serialize_record_value(value))
+    if isinstance(value, str) and text.startswith(("=", "+", "-", "@", "\t", "\r")):
+        try:
+            float(text)
+        except ValueError:
+            return f"'{text}"
+    return text
+
+
+def _write_csv(columns: list[str], records: list[dict[str, Any]]) -> str:
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([_csv_value(column) for column in columns])
+    for record in records:
+        writer.writerow([_csv_value(record.get(column)) for column in columns])
+    return output.getvalue()
+
+
+def _printable(value: Any) -> Any:
+    """Remove the control characters that Office files cannot hold."""
+    return ILLEGAL_CHARACTERS_RE.sub("", value) if isinstance(value, str) else value
+
+
+def _store_formulas_as_text(worksheet: Any) -> None:
+    for row in worksheet.iter_rows():
+        for cell in row:
+            if cell.data_type == "f":
+                cell.data_type = "s"
 
 
 def _serialize_record_value(value: Any) -> Any:
@@ -802,15 +834,9 @@ def download_table_csv(
     else:
         columns = list(records[0].keys())
 
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(columns)
-    for record in records:
-        writer.writerow([_serialize_value(record.get(col)) for col in columns])
-
-    content = output.getvalue()
+    content = _write_csv(columns, records)
     filename = f"{table_name}.csv"
-    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    headers = {"Content-Disposition": _content_disposition_attachment(filename)}
     return Response(content=content, media_type="text/csv", headers=headers)
 
 
@@ -835,15 +861,17 @@ def download_table_xlsx(
 
     worksheet.append(columns)
     for record in records:
-        row_values = [_serialize_record_value(record.get(col)) for col in columns]
-        worksheet.append(row_values)
+        worksheet.append(
+            [_printable(_serialize_record_value(record.get(col))) for col in columns]
+        )
+    _store_formulas_as_text(worksheet)
 
     output = io.BytesIO()
     workbook.save(output)
     output.seek(0)
 
     filename = f"{table_name}.xlsx"
-    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    headers = {"Content-Disposition": _content_disposition_attachment(filename)}
     return Response(
         content=output.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -877,7 +905,9 @@ def download_table_filtered(
         ]
         content = json.dumps(serialized, ensure_ascii=True)
         headers = {
-            "Content-Disposition": f'attachment; filename="{table_name}.filtered.json"'
+            "Content-Disposition": _content_disposition_attachment(
+                f"{table_name}.filtered.json"
+            )
         }
         return Response(content=content, media_type="application/json", headers=headers)
 
@@ -889,16 +919,13 @@ def download_table_filtered(
                 seen_columns.setdefault(key, None)
         columns = list(seen_columns.keys())
 
-    output = io.StringIO()
-    writer = csv.writer(output)
-    writer.writerow(columns)
-    for record in filtered_records:
-        writer.writerow([_serialize_value(record.get(column)) for column in columns])
-
     headers = {
-        "Content-Disposition": f'attachment; filename="{table_name}.filtered.csv"'
+        "Content-Disposition": _content_disposition_attachment(
+            f"{table_name}.filtered.csv"
+        )
     }
-    return Response(content=output.getvalue(), media_type="text/csv", headers=headers)
+    content = _write_csv(columns, filtered_records)
+    return Response(content=content, media_type="text/csv", headers=headers)
 
 
 @router.delete("/{group_id}/files/{file_id}", response_model=MessageResponse)
@@ -936,7 +963,7 @@ def delete_log_file_route(
     response_model=UploadFilesResponse,
     status_code=status.HTTP_202_ACCEPTED,
 )
-async def upload_log_files(
+def upload_log_files(
     group_id: str,
     files: list[UploadFile] = File(...),
     current_user: Row = Depends(get_current_user),
@@ -965,7 +992,7 @@ async def upload_log_files(
     for file in files:
         filename = (file.filename or "uploaded.log").strip() or "uploaded.log"
         content_type = file.content_type or "application/octet-stream"
-        file_data = await file.read(_MAX_UPLOAD_BYTES + 1)
+        file_data = file.file.read(_MAX_UPLOAD_BYTES + 1)
         if len(file_data) > _MAX_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
@@ -1033,13 +1060,13 @@ async def upload_log_files(
                     status="queued",
                 )
             )
-        except Exception as error:
+        except Exception:
             logger.exception("Failed to enqueue process for file %s", file_id)
             if process_id is not None:
                 mark_process_failed(
                     process_id=process_id,
                     group_id=str(group.id),
-                    message=f"Queueing failed: {error}",
+                    message=QUEUE_FAILED,
                 )
             outcomes.append(
                 FileProcessOutcomeResponse(
@@ -1047,7 +1074,7 @@ async def upload_log_files(
                     filename=asset.name,
                     process_id=process_id,
                     status="failed",
-                    error=str(error),
+                    error=QUEUE_FAILED,
                 )
             )
 
@@ -1113,7 +1140,7 @@ def create_entry_process(
 
     selected_file_ids: list[str] = []
     if payload and payload.file_ids:
-        for file_id in payload.file_ids:
+        for file_id in dict.fromkeys(payload.file_ids):
             normalized_id = _uuid_or_raw(file_id)
             exists = database.execute(
                 "SELECT 1 FROM log_files WHERE id=? AND group_id=?",
@@ -1157,15 +1184,15 @@ def create_entry_process(
                 file_ids_json=json.dumps([file_id], ensure_ascii=True),
             )
             process_ids.append(process_id)
-        except Exception as error:
+        except Exception:
             logger.exception("Failed to enqueue process for file %s", file_id)
             if process_id is not None:
                 mark_process_failed(
                     process_id=process_id,
                     group_id=str(group.id),
-                    message=f"Queueing failed: {error}",
+                    message=QUEUE_FAILED,
                 )
-            errors.append(f"{file_id}: {error}")
+            errors.append(f"{file_id}: {QUEUE_FAILED}")
 
     return ProcessEnqueuedResponse(
         process_ids=process_ids,
@@ -1208,7 +1235,7 @@ def replace_chat_messages(
     )
 
     rows: list[dict[str, Any]] = []
-    messages_to_save = payload.messages[:_MAX_PERSISTED_MESSAGES]
+    messages_to_save = payload.messages[-_MAX_PERSISTED_MESSAGES:]
     if len(payload.messages) > _MAX_PERSISTED_MESSAGES:
         logger.warning(
             "Truncated chat messages for group %s: %d -> %d",
@@ -1230,12 +1257,18 @@ def replace_chat_messages(
                 :_MAX_MESSAGE_CONTENT_LENGTH
             ]
 
+        stored = json.dumps(message, ensure_ascii=True)
+        if len(stored) > _MAX_MESSAGE_PAYLOAD_LENGTH:
+            # Large tool results do not fit in a row, so such a message keeps only its text.
+            stored = json.dumps(
+                {"id": message.get("id"), "role": role, "content": normalized_content}
+            )
         rows.append(
             {
                 "id": str(uuid.uuid4()),
                 "role": role,
                 "content": normalized_content,
-                "payload": json.dumps(message, ensure_ascii=True),
+                "payload": stored,
             }
         )
 
@@ -1253,14 +1286,30 @@ def replace_chat_messages(
     return ReplaceMessagesResponse(saved_messages=len(rows))
 
 
-MAX_CONTEXT_ROWS = 200
-
-
 def _group_tables(database: Database, group_id: str) -> list[Row]:
     return database.execute(
         "SELECT * FROM log_tables WHERE group_id=? ORDER BY created_at, rowid",
         (_uuid_or_raw(group_id),),
     ).all()
+
+
+def _context_row(row: dict[str, Any]) -> str:
+    return json.dumps(row, ensure_ascii=True, default=str)[:_MAX_CONTEXT_ROW_LENGTH]
+
+
+def _generate[Generated: BaseModel](
+    prompt: str, schema: type[Generated], system_prompt: str
+) -> Generated:
+    try:
+        return get_generative_model().generate_structured(
+            prompt, schema, system_prompt=system_prompt
+        )
+    except Exception as error:
+        logger.exception("AI generation failed")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The AI model did not return a result. Try again.",
+        ) from error
 
 
 def _fetch_group_table_context(group_id: str, database: Database) -> str:
@@ -1274,19 +1323,18 @@ def _fetch_group_table_context(group_id: str, database: Database) -> str:
         lines.append(f"Table: {table.table}")
         lines.append(f"Schema: {table.schema}")
         try:
-            rows = sample_rows(megabase_database, table.table, 20)
+            rows = sample_rows(megabase_database, table.table, 5)
             columns = list(rows[0]) if rows else []
             lines.append(f"Columns: {', '.join(columns)}")
             lines.append(f"Sample rows ({len(rows)}):")
-            for row in rows[:5]:
-                lines.append(json.dumps(row, ensure_ascii=True, default=str))
+            lines.extend(_context_row(row) for row in rows)
             lines.append("")
-        except Exception as error:
+        except Exception:
             logger.exception("logs operation failed")
-            lines.append(f"Could not sample rows: {error}")
+            lines.append("Could not sample rows.")
             lines.append("")
 
-    return "\n".join(lines)
+    return "\n".join(lines)[:_MAX_CONTEXT_LENGTH]
 
 
 def _build_chat_system_prompt(group_name: str) -> str:
@@ -1325,9 +1373,9 @@ def stream_chat(
         ("user", f"[Log data context for this session]\n\n{table_context}\n\n---\n")
     )
 
-    for turn in payload.history:
+    for turn in payload.history[-20:]:
         role = str(turn.get("role", "user"))
-        content = str(turn.get("content", ""))
+        content = str(turn.get("content", ""))[:20_000]
         if role in ("user", "assistant"):
             messages.append((role, content))
     messages.append(("user", payload.message))
@@ -1342,9 +1390,6 @@ def stream_chat(
     return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
-MAX_REPORT_ROWS = 200
-
-
 def _fetch_group_rows_for_report(group_id: str, database: Database) -> str:
     tables = _group_tables(database, group_id)
     if not tables:
@@ -1355,19 +1400,18 @@ def _fetch_group_rows_for_report(group_id: str, database: Database) -> str:
     for table in tables:
         lines.append(f"Table: {table.table}")
         try:
-            rows = sample_rows(megabase_database, table.table, MAX_REPORT_ROWS)
+            rows = sample_rows(megabase_database, table.table, 10)
             columns = list(rows[0]) if rows else []
             lines.append(f"Columns: {', '.join(columns)}")
-            lines.append(f"Row count in sample: {len(rows)}")
-            for row in rows[:10]:
-                lines.append(json.dumps(row, ensure_ascii=True, default=str))
+            lines.append(f"Sample rows ({len(rows)}):")
+            lines.extend(_context_row(row) for row in rows)
             lines.append("")
-        except Exception as error:
+        except Exception:
             logger.exception("logs operation failed")
-            lines.append(f"Could not read table: {error}")
+            lines.append("Could not read table.")
             lines.append("")
 
-    return "\n".join(lines)
+    return "\n".join(lines)[:_MAX_CONTEXT_LENGTH]
 
 
 class GroupStatsResponse(BaseModel):
@@ -1393,28 +1437,19 @@ def get_group_stats(
 
     # Process counts
     group_processes = database.execute(
-        "SELECT status, result FROM log_processes WHERE group_id=?", (group.id,)
+        """SELECT status, json_extract(result, '$.confidence') AS confidence
+        FROM log_processes WHERE group_id=?""",
+        (group.id,),
     ).all()
     process_count = len(group_processes)
-    process_status_counts: dict[str, int] = {}
-    confidence_sum = 0.0
-    confidence_count = 0
-    for proc in group_processes:
-        process_status_counts[proc.status] = (
-            process_status_counts.get(proc.status, 0) + 1
-        )
-        if proc.status == "completed" and proc.result:
-            try:
-                parsed = json.loads(proc.result)
-                if isinstance(parsed, dict):
-                    conf = parsed.get("confidence")
-                    if isinstance(conf, (int, float)):
-                        confidence_sum += max(0.0, min(float(conf), 1.0))
-                        confidence_count += 1
-            except (json.JSONDecodeError, TypeError):
-                pass
+    process_status_counts = dict(Counter(proc.status for proc in group_processes))
+    confidences = [
+        max(0.0, min(float(proc.confidence), 1.0))
+        for proc in group_processes
+        if proc.status == "completed" and proc.confidence is not None
+    ]
     parser_confidence = (
-        round(confidence_sum / confidence_count, 2) if confidence_count > 0 else None
+        round(sum(confidences) / len(confidences), 2) if confidences else None
     )
 
     # File counts by format
@@ -1485,10 +1520,7 @@ def generate_insights(
         '- "anomalies": list of anomalies detected\n'
     )
 
-    model = get_generative_model()
-    report = model.generate_structured(
-        prompt, LogInsightReport, system_prompt=system_prompt
-    )
+    report = _generate(prompt, LogInsightReport, system_prompt)
 
     database.execute(
         "INSERT INTO log_reports (id,group_id,content) VALUES (?,?,?)",
@@ -1518,10 +1550,6 @@ def get_insights(
     return LogInsightReport(**json.loads(log_report.content))
 
 
-SUMMARY_ROWS_LIMIT = 200
-SUMMARY_CACHE_KEY = "v1"
-
-
 def _fetch_table_rows_for_summary(table_name: str) -> str:
     """Fetch schema + sample rows from a specific megabase table for summarization."""
     database = megabase()
@@ -1549,23 +1577,14 @@ def _fetch_table_rows_for_summary(table_name: str) -> str:
 
     # Sample rows
     try:
-        rows = sample_rows(database, table_name, SUMMARY_ROWS_LIMIT)
-        lines.append(f"Sample rows ({len(rows)} of up to {SUMMARY_ROWS_LIMIT}):")
-        for row_dict in rows[:20]:
-            serialized = {
-                k: (
-                    str(v)
-                    if not isinstance(v, (str, int, float, bool, type(None)))
-                    else v
-                )
-                for k, v in row_dict.items()
-            }
-            lines.append(json.dumps(serialized, ensure_ascii=True, default=str))
-    except Exception as e:
+        rows = sample_rows(database, table_name, 20)
+        lines.append(f"Sample rows ({len(rows)}):")
+        lines.extend(_context_row(row) for row in rows)
+    except Exception:
         logger.exception("logs operation failed")
-        lines.append(f"Could not read rows: {e}")
+        lines.append("Could not read rows.")
 
-    return "\n".join(lines)
+    return "\n".join(lines)[:_MAX_CONTEXT_LENGTH]
 
 
 @router.get(
@@ -1623,10 +1642,7 @@ def summarize_table(
         "Be concise. Focus on what the data actually shows."
     )
 
-    model = get_generative_model()
-    report = model.generate_structured(
-        prompt, TableSummaryResponse, system_prompt=system_prompt
-    )
+    report = _generate(prompt, TableSummaryResponse, system_prompt)
 
     # Replace the cached summary for this table in one batch
     with database.batch() as batch:
@@ -1735,25 +1751,25 @@ def generate_group_report(
 
     title_style = document.styles["Title"]
     title_style.font.size = Pt(24)
-    document.add_paragraph(payload.title, style="Title")
+    document.add_paragraph(_printable(payload.title), style="Title")
 
-    document.add_paragraph(f"Log group: {group.name}")
+    document.add_paragraph(_printable(f"Log group: {group.name}"))
     document.add_paragraph(
         f"Generated: {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')}"
     )
     document.add_page_break()
 
     for section in payload.sections:
-        document.add_heading(section.heading, level=1)
+        document.add_heading(_printable(section.heading), level=1)
 
-        for paragraph_text in section.content.split("\n"):
+        for paragraph_text in _printable(section.content).split("\n"):
             stripped = paragraph_text.strip()
             if stripped:
                 document.add_paragraph(stripped)
 
         for table_data in section.tables:
             if table_data.title:
-                document.add_heading(table_data.title, level=2)
+                document.add_heading(_printable(table_data.title), level=2)
 
             if not table_data.columns or not table_data.rows:
                 continue
@@ -1763,13 +1779,15 @@ def generate_group_report(
 
             header_cells = doc_table.rows[0].cells
             for index, column_name in enumerate(table_data.columns):
-                header_cells[index].text = str(column_name)
+                header_cells[index].text = _printable(column_name)
 
             for row_values in table_data.rows:
                 row_cells = doc_table.add_row().cells
                 for index, value in enumerate(row_values):
                     if index < len(row_cells):
-                        row_cells[index].text = str(value) if value is not None else ""
+                        row_cells[index].text = _printable(
+                            str(value) if value is not None else ""
+                        )
 
             document.add_paragraph()
 
@@ -1779,7 +1797,7 @@ def generate_group_report(
 
     safe_title = re.sub(r"[^\w\-]", "_", payload.title)[:50] or "report"
     filename = f"{safe_title}.docx"
-    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    headers = {"Content-Disposition": _content_disposition_attachment(filename)}
     return Response(
         content=output.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -1810,7 +1828,7 @@ def generate_workbook_report(
     summary_sheet["A1"] = "Logdog Workbook Report"
     summary_sheet["A1"].font = Font(size=16, bold=True)
     summary_sheet["A3"] = "Log Group"
-    summary_sheet["B3"] = group.name
+    summary_sheet["B3"] = _printable(group.name)
     summary_sheet["A4"] = "Generated At"
     summary_sheet["B4"] = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     summary_sheet["A5"] = "Tables"
@@ -1845,6 +1863,7 @@ def generate_workbook_report(
         chart.add_data(data, titles_from_data=True)
         chart.set_categories(categories)
         summary_sheet.add_chart(chart, "D3")
+    _store_formulas_as_text(summary_sheet)
 
     # Data sheets
     megabase_database = megabase()
@@ -1874,11 +1893,12 @@ def generate_workbook_report(
                     elif isinstance(value, str) and value.startswith("0000-00-00"):
                         row_values.append("")
                     else:
-                        row_values.append(value)
+                        row_values.append(_printable(value))
                 worksheet.append(row_values)
-        except Exception as error:
+            _store_formulas_as_text(worksheet)
+        except Exception:
             logger.exception("logs operation failed")
-            worksheet.append(["Error loading data", str(error)])
+            worksheet.append(["This table could not be loaded."])
 
     output = io.BytesIO()
     workbook.save(output)
@@ -1886,7 +1906,7 @@ def generate_workbook_report(
 
     safe_name = re.sub(r"[^\w\-]", "_", group.name)[:50] or "report"
     filename = f"{safe_name}_workbook.xlsx"
-    headers = {"Content-Disposition": f'attachment; filename="{filename}"'}
+    headers = {"Content-Disposition": _content_disposition_attachment(filename)}
     return Response(
         content=output.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
