@@ -62,7 +62,7 @@ export async function verifyTurnstile(
 export function decodePath(pathname: string) {
   try {
     const path = decodeURIComponent(pathname);
-    return /[\u0000-\u001f\u007f]/.test(path) ? undefined : path;
+    return /\p{Cc}/u.test(path) ? undefined : path;
   } catch {
     return undefined;
   }

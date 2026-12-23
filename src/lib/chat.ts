@@ -4,6 +4,7 @@ import {
   maxIterations,
   type MessagePart,
   type ModelMessage,
+  type StreamChunk,
   toolDefinition,
   toServerSentEventsResponse,
   type UIMessage,
@@ -15,6 +16,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 
 import { getEnv } from "#/environment";
+import { logError } from "#/lib/http.server";
 import { limitChat } from "#/lib/protection.server";
 
 const ACCESS_TOKEN_COOKIE = "logdog-access-token";
@@ -34,6 +36,7 @@ type TableDefinition = {
 type LogProcessResult = {
   table_definitions?: TableDefinition[];
   records?: Record<string, unknown[]>;
+  diagnostics?: { row_counts?: Record<string, number> };
 };
 
 type LogProcessResponse = {
@@ -48,7 +51,13 @@ type TableAccumulator = {
 };
 
 const MAX_PERSISTED_MESSAGES = 500;
-const MAX_MESSAGE_CONTENT_LENGTH = 100000;
+const MAX_MESSAGE_CONTENT_LENGTH = 100_000;
+/** The characters of history one request may send to the model, which reads them again on every step. */
+const MAX_HISTORY_LENGTH = 200_000;
+const MAX_OUTPUT_TOKENS = 8192;
+
+const BACKEND_TIMEOUT = 60_000;
+const SUGGESTIONS_TIMEOUT = 20_000;
 
 const streamLogChatInputSchema = z.object({
   threadId: z.string().min(1).max(128),
@@ -103,32 +112,15 @@ function getErrorMessage(error: unknown, fallbackMessage: string) {
   return error instanceof Error ? error.message : fallbackMessage;
 }
 
-async function fetchBackendPost<T>(
-  origin: string,
-  authorizationHeader: string,
-  path: string,
-  body: unknown,
-): Promise<T> {
-  const url = new URL(`/api${path}`, normalizeOrigin(origin));
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: authorizationHeader,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
+async function fetchBackend<T>(origin: string, authorizationHeader: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch(new URL(`/api${path}`, origin), {
+    method: body === undefined ? "GET" : "POST",
+    headers: { Authorization: authorizationHeader, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(BACKEND_TIMEOUT),
   });
-
-  if (!response.ok) {
-    const payload = await response.text();
-    throw new Error(`Backend request failed (${response.status}): ${payload}`);
-  }
-
+  if (!response.ok) throw new Error(`The server answered with status ${response.status}.`);
   return (await response.json()) as T;
-}
-
-function normalizeOrigin(origin: string) {
-  return origin.endsWith("/") ? origin.slice(0, -1) : origin;
 }
 
 type LogGroupMetadata = {
@@ -136,35 +128,20 @@ type LogGroupMetadata = {
   name: string;
 };
 
-async function fetchLogGroupMetadata(entryId: string, origin: string, authorizationHeader: string) {
-  const url = new URL(`/api/logs/${encodeURIComponent(entryId)}`, normalizeOrigin(origin));
-  const response = await fetch(url, {
-    headers: { Authorization: authorizationHeader },
-  });
-
-  if (!response.ok) {
-    throw new Error(`Failed to fetch log group metadata (${response.status})`);
-  }
-
-  return (await response.json()) as LogGroupMetadata;
+function fetchLogGroupMetadata(entryId: string, origin: string, authorizationHeader: string) {
+  return fetchBackend<LogGroupMetadata>(origin, authorizationHeader, `/logs/${encodeURIComponent(entryId)}`);
 }
 
 function normalizeGroupName(name: string): string {
   return name.trim().replace(/\s+/g, " ").slice(0, 120);
 }
 
-async function fetchLogProcesses(entryId: string, origin: string, authorizationHeader: string) {
-  const processUrl = new URL(`/api/logs/${encodeURIComponent(entryId)}/processes`, normalizeOrigin(origin));
-  const response = await fetch(processUrl, {
-    headers: { Authorization: authorizationHeader },
-  });
-
-  if (!response.ok) {
-    const payload = await response.text();
-    throw new Error(`Failed to fetch log processes (${response.status}): ${payload}`);
-  }
-
-  return (await response.json()) as LogProcessResponse[];
+function fetchLogProcesses(entryId: string, origin: string, authorizationHeader: string) {
+  return fetchBackend<LogProcessResponse[]>(
+    origin,
+    authorizationHeader,
+    `/logs/${encodeURIComponent(entryId)}/processes`,
+  );
 }
 
 function getOrCreateTableAccumulator(
@@ -246,7 +223,8 @@ function buildDiscoveredTables(processes: LogProcessResponse[]) {
         }
 
         const accumulator = getOrCreateTableAccumulator(tableMetadata, normalizedTableName);
-        accumulator.rowCount += rows.length;
+        // The stored records are only a sample of a large table.
+        accumulator.rowCount += result.diagnostics?.row_counts?.[tableName] ?? rows.length;
       }
     }
   }
@@ -393,6 +371,20 @@ function toModelMessages(messages: unknown[]) {
       content: truncateModelContent(message.content),
     }))
     .filter(hasModelMessageContent);
+}
+
+/** Keeps the latest messages that fit the history limit, starting at a user message so no tool result is orphaned. */
+function recentHistory(messages: TextModelMessage[]) {
+  let start = messages.length;
+  let length = 0;
+  while (start > 0) {
+    const { content, toolCalls } = messages[start - 1];
+    length += (content?.length ?? 0) + (toolCalls ? JSON.stringify(toolCalls).length : 0);
+    if (length > MAX_HISTORY_LENGTH) break;
+    start -= 1;
+  }
+  const next = messages.findIndex((message, index) => index >= start && message.role === "user");
+  return messages.slice(next === -1 ? messages.map(({ role }) => role).lastIndexOf("user") : next);
 }
 
 function hasUserTextMessage(messages: TextModelMessage[]) {
@@ -650,7 +642,7 @@ function createLogChatServerTools(options: { entryId: string; origin: string; au
     }),
   }).server(async ({ sql }) => {
     try {
-      const result = await fetchBackendPost<{
+      const result = await fetchBackend<{
         status: string;
         columns: string[];
         rows: unknown[][];
@@ -698,13 +690,27 @@ function createLogChatServerTools(options: { entryId: string; origin: string; au
   return [listAvailableTables, getSqlCommandTemplates, executeSqlQuery, renderWidget];
 }
 
+/** Replaces the provider's error details, which are for the log, with a message for the user. */
+async function* hideErrors(stream: AsyncIterable<StreamChunk>): AsyncIterable<StreamChunk> {
+  for await (const chunk of stream) {
+    if (chunk.type !== "RUN_ERROR") {
+      yield chunk;
+      continue;
+    }
+    logError("chat_failed", new Error(chunk.message));
+    const message = "The AI model could not finish this response. Try again.";
+    yield { type: chunk.type, timestamp: chunk.timestamp, message, error: { message } };
+  }
+}
+
 export const streamLogChat = createServerFn({ method: "POST" })
   .validator((data: unknown) => streamLogChatInputSchema.parse(data))
   .handler(async ({ data }) => {
-    const modelMessages = toModelMessages(data.messages);
-    if (!hasUserTextMessage(modelMessages)) {
+    const allMessages = toModelMessages(data.messages);
+    if (!hasUserTextMessage(allMessages)) {
       throw new Error("No text messages were provided.");
     }
+    const modelMessages = recentHistory(allMessages);
 
     // Derive backend origin and auth token server-side from the incoming
     // request instead of accepting them from the client. This prevents SSRF
@@ -725,15 +731,17 @@ export const streamLogChat = createServerFn({ method: "POST" })
       authorizationHeader,
     });
 
-    // Fetch the log group's friendly name so we never expose the raw UUID
-    // to the model or in the system prompt.
-    const groupMetadata = await fetchLogGroupMetadata(data.entryId, backendOrigin, authorizationHeader);
+    // The group's name keeps the raw UUID out of the prompt, and its processes map table names for redacting
+    // conversational text. Tool outputs are not redacted because the model needs exact identifiers from prior tool
+    // calls to answer follow-up questions.
+    const [groupMetadata, processes] = await Promise.all([
+      fetchLogGroupMetadata(data.entryId, backendOrigin, authorizationHeader),
+      fetchLogProcesses(data.entryId, backendOrigin, authorizationHeader),
+    ]).catch((error: unknown) => {
+      logError("chat_context_failed", error);
+      throw new Error("The log group could not be loaded. Try again.");
+    });
     const logGroupName = normalizeGroupName(groupMetadata.name);
-
-    // Fetch processes to build a table name map for conversational text
-    // redaction. Tool outputs are not redacted because the model needs exact
-    // identifiers from prior tool calls to answer follow-up questions.
-    const processes = await fetchLogProcesses(data.entryId, backendOrigin, authorizationHeader);
     const discoveredTables = buildDiscoveredTables(processes);
     const tableNameMap = new Map<string, string>();
     for (const table of discoveredTables) {
@@ -752,7 +760,10 @@ export const streamLogChat = createServerFn({ method: "POST" })
       openRouterReferer: orReferer,
     } = getEnv();
 
+    // Stopping the response in the browser also stops the model.
+    const abortController = new AbortController();
     const chatStream = chat({
+      abortController,
       threadId: data.threadId,
       runId: data.runId,
       adapter: createOpenRouterText(orModel as Parameters<typeof createOpenRouterText>[0], orApiKey, {
@@ -762,20 +773,23 @@ export const streamLogChat = createServerFn({ method: "POST" })
       messages: sanitizedMessages,
       systemPrompts: [buildSystemPrompt(logGroupName)],
       agentLoopStrategy: maxIterations(8),
+      modelOptions: { maxCompletionTokens: MAX_OUTPUT_TOKENS },
       tools,
     });
 
-    return toServerSentEventsResponse(chatStream);
+    return toServerSentEventsResponse(hideErrors(chatStream), { abortController });
   });
 
 const generateChatSuggestionsInputSchema = z.object({
   entryId: z.string().min(1),
-  recentMessages: z.array(
-    z.object({
-      role: z.enum(["user", "assistant"]),
-      content: z.string().max(2000),
-    }),
-  ),
+  recentMessages: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        content: z.string().max(2000),
+      }),
+    )
+    .max(10),
   hasTables: z.boolean(),
 });
 
@@ -831,6 +845,7 @@ export const generateChatSuggestions = createServerFn({ method: "POST" })
           max_tokens: 150,
           temperature: 0.3,
         }),
+        signal: AbortSignal.timeout(SUGGESTIONS_TIMEOUT),
       });
 
       if (!response.ok) {
@@ -853,8 +868,8 @@ export const generateChatSuggestions = createServerFn({ method: "POST" })
             .slice(0, 4);
         }
       }
-    } catch {
-      // Fall through to fallback suggestions
+    } catch (error) {
+      logError("chat_suggestions_failed", error);
     }
 
     // Fallback suggestions
