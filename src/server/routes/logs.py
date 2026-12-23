@@ -9,7 +9,6 @@ import re
 import time
 import uuid
 from collections import Counter
-from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
@@ -27,21 +26,33 @@ from fastapi import (
 )
 from fastapi.responses import Response, StreamingResponse
 from openpyxl import Workbook
-from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE, WriteOnlyCell
 from openpyxl.chart import BarChart, Reference
 from openpyxl.styles import Font
 from pydantic import BaseModel, Field
 
 from lib.ai import get_generative_model
-from lib.database import Database, Row, connect, get_database, megabase
-from lib.megabase import count_rows, sample_rows
+from lib.database import (
+    Database,
+    Row,
+    SqlError,
+    connect,
+    get_database,
+    megabase,
+)
+from lib.megabase import all_records, count_rows, sample_rows
 from lib.megabase import describe_table as megabase_describe_table
-from lib.megabase import drop_table as megabase_drop_table
-from lib.megabase import query_records as megabase_query_records
 from lib.sql import QueryValidationError, check_sqlite_query, prepare_query
 from lib.storage import delete_file, download_file, upload_file
 from parsers.extra_grouping import group_rows_by_extra
-from parsers.orchestrator import create_process, enqueue_process, mark_process_failed
+from parsers.orchestrator import (
+    create_process,
+    drop_tables,
+    enqueue_process,
+    file_table_names,
+    forget_tables,
+    mark_process_failed,
+)
 from routes.auth import get_current_user
 
 router = APIRouter(prefix="/logs", tags=["logs"])
@@ -160,9 +171,9 @@ class QueryRequest(BaseModel):
 
 class FilteredExportRequest(BaseModel):
     format: str = "csv"
-    search: str | None = None
-    levels: list[str] = Field(default_factory=list)
-    field_filters: dict[str, str] = Field(default_factory=dict)
+    search: str | None = Field(default=None, max_length=1000)
+    levels: list[str] = Field(default_factory=list, max_length=20)
+    field_filters: dict[str, str] = Field(default_factory=dict, max_length=100)
     timestamp_from: str | None = None
     timestamp_to: str | None = None
 
@@ -176,24 +187,24 @@ class QueryResponse(BaseModel):
     message: str = ""
 
 
+# Word tables take quadratic time to build, so their size is bounded. Word itself allows 63 columns.
 class ReportSectionTable(BaseModel):
     title: str
-    columns: list[str]
-    rows: list[list[Any]]
+    columns: list[str] = Field(max_length=63)
+    rows: list[list[Any]] = Field(max_length=500)
 
 
 class ReportSectionRequest(BaseModel):
     heading: str
     content: str
-    tables: list[ReportSectionTable] = Field(default_factory=list)
+    tables: list[ReportSectionTable] = Field(default_factory=list, max_length=10)
 
 
 class ReportRequest(BaseModel):
-    title: str
-    sections: list[ReportSectionRequest]
+    title: str = Field(max_length=200)
+    sections: list[ReportSectionRequest] = Field(max_length=20)
 
 
-_HARD_SQL_LIMIT = 10000
 _SQL_RESULT_LIMIT = 500
 
 _MAX_UPLOAD_FILES = int(os.environ.get("LOGDOG_MAX_UPLOAD_FILES", "20"))
@@ -203,6 +214,8 @@ _MAX_UPLOAD_BYTES = int(
 _MAX_WORKBOOK_EXPORT_ROWS_PER_TABLE = int(
     os.environ.get("LOGDOG_MAX_WORKBOOK_EXPORT_ROWS_PER_TABLE", "10000")
 )
+# An Excel sheet holds 1,048,576 rows, one of them the header.
+_MAX_SHEET_ROWS = 1_048_575
 _MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE = int(
     os.environ.get("LOGDOG_MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE", "1000")
 )
@@ -220,6 +233,7 @@ _MAX_CONTEXT_LENGTH = 60_000
 QUERY_RESULT_LIMIT = _SQL_RESULT_LIMIT
 
 QUEUE_FAILED = "The file could not be queued for parsing. Try again."
+ALREADY_PARSING = "These files are already being parsed."
 
 
 def _quote_identifier(identifier: str) -> str:
@@ -421,56 +435,6 @@ def _delete_orphan_assets(asset_ids: list[str]):
             logger.exception("Failed to delete orphan asset %s", asset_id)
 
 
-def _drop_generated_tables(table_names: Iterable[str], context: str) -> None:
-    database = megabase()
-    for table_name in table_names:
-        try:
-            megabase_drop_table(database, table_name)
-        except Exception:
-            logger.exception(
-                "Failed to drop generated table %s (%s)", table_name, context
-            )
-
-
-def _cleanup_generated_tables_for_file(
-    database: Database, group_id: str, file_id: str
-) -> None:
-    latest_completed_process = database.execute(
-        """SELECT result FROM log_processes
-        WHERE group_id=? AND file_id=? AND status='completed'
-        ORDER BY updated_at DESC LIMIT 1""",
-        (_uuid_or_raw(group_id), _uuid_or_raw(file_id)),
-    ).first()
-
-    if latest_completed_process is None or not latest_completed_process.result:
-        return
-
-    parsed_result = _parse_json(latest_completed_process.result)
-    if not isinstance(parsed_result, dict):
-        return
-
-    table_definitions = parsed_result.get("table_definitions")
-    if not isinstance(table_definitions, list):
-        return
-
-    table_names: set[str] = set()
-    for table_definition in table_definitions:
-        if isinstance(table_definition, dict):
-            table_name = table_definition.get("table_name")
-            if isinstance(table_name, str) and table_name:
-                table_names.add(table_name)
-
-    if not table_names:
-        return
-
-    _drop_generated_tables(table_names, f"reprocessing file {file_id}")
-    database.execute(
-        """DELETE FROM log_tables WHERE group_id=?
-        AND "table" IN (SELECT value FROM json_each(?))""",
-        (_uuid_or_raw(group_id), sorted(table_names)),
-    )
-
-
 @router.get("", response_model=list[LogGroupResponse])
 def list_log_groups(
     current_user: Row = Depends(get_current_user),
@@ -592,11 +556,11 @@ def delete_log_group(
         )
     }
 
-    # 2. Drop all megabase tables associated with this group
-    _drop_generated_tables(table_names, f"deleting group {group.id}")
-
-    # 3. Delete the group; foreign keys cascade to its files, tables, messages, processes, reports, and summaries
+    # 2. Delete the group; foreign keys cascade to its files, tables, messages, processes, reports, and summaries
     database.execute("DELETE FROM log_groups WHERE id=?", (group.id,))
+
+    # 3. Drop its megabase tables, only now that nothing lists them
+    drop_tables(table_names)
 
     # 4. Delete orphan storage assets that no log file references
     if orphan_asset_ids:
@@ -674,8 +638,7 @@ def _get_table_records(
     )
     _require_owned_table(database=database, group_id=group.id, table_name=table_name)
 
-    records = megabase_query_records(megabase(), table_name, limit=_HARD_SQL_LIMIT)
-    return group_rows_by_extra(records)
+    return group_rows_by_extra(all_records(megabase(), table_name))
 
 
 def _csv_value(value: Any) -> str:
@@ -703,11 +666,32 @@ def _printable(value: Any) -> Any:
     return ILLEGAL_CHARACTERS_RE.sub("", value) if isinstance(value, str) else value
 
 
+def _sheet_value(worksheet: Any, value: Any) -> Any:
+    """The value for a write-only sheet, where text that looks like a formula stays text."""
+    value = _printable(_serialize_record_value(value))
+    if not isinstance(value, str) or not value.startswith("="):
+        return value
+    cell = WriteOnlyCell(worksheet, value=value)
+    cell.data_type = "s"
+    return cell
+
+
 def _store_formulas_as_text(worksheet: Any) -> None:
     for row in worksheet.iter_rows():
         for cell in row:
             if cell.data_type == "f":
                 cell.data_type = "s"
+
+
+def _sheet_title(name: str, taken: list[str]) -> str:
+    """A unique sheet name Excel accepts: at most 31 characters, without the ones it reserves."""
+    base = re.sub(r"[\[\]:*?/\\]+", " ", _printable(name)).strip(" '") or "Table"
+    used = {title.lower() for title in taken}
+    title, number = base[:31].strip(" '"), 2
+    while title.lower() in used:
+        suffix = f" {number}"
+        title, number = base[: 31 - len(suffix)].strip(" '") + suffix, number + 1
+    return title
 
 
 def _serialize_record_value(value: Any) -> Any:
@@ -770,14 +754,26 @@ def _coerce_datetime(raw_value: str | None) -> datetime | None:
         return None
 
 
+def _is_generated_id(value: Any) -> bool:
+    try:
+        return uuid.UUID(str(value)).version == 7
+    except ValueError:
+        return False
+
+
 def _record_matches_filters(
     record: dict[str, Any], payload: FilteredExportRequest
 ) -> bool:
     if payload.search:
         search_text = payload.search.strip().lower()
         if search_text:
-            haystack = json.dumps(record, ensure_ascii=True, sort_keys=True).lower()
-            if search_text not in haystack:
+            # The table page searches the values the same way; record IDs made here are not part of the log.
+            values = (
+                value
+                for key, value in record.items()
+                if value is not None and not (key == "id" and _is_generated_id(value))
+            )
+            if not any(search_text in str(value).lower() for value in values):
                 return False
 
     if payload.levels:
@@ -826,14 +822,9 @@ def download_table_csv(
     current_user: Row = Depends(get_current_user),
     database: Database = Depends(get_database),
 ):
-    _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
     records = _get_table_records(group_id, table_name, current_user, database)
 
-    if not records:
-        columns: list[str] = []
-    else:
-        columns = list(records[0].keys())
-
+    columns = list(records[0]) if records else []
     content = _write_csv(columns, records)
     filename = f"{table_name}.csv"
     headers = {"Content-Disposition": _content_disposition_attachment(filename)}
@@ -847,24 +838,23 @@ def download_table_xlsx(
     current_user: Row = Depends(get_current_user),
     database: Database = Depends(get_database),
 ):
-    _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
     records = _get_table_records(group_id, table_name, current_user, database)
 
-    workbook = Workbook()
-    worksheet = workbook.active
-    worksheet.title = table_name[:31]
+    if len(records) > _MAX_SHEET_ROWS:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="This table has more rows than an Excel sheet can hold. Download it as CSV instead.",
+        )
 
-    if not records:
-        columns: list[str] = []
-    else:
-        columns = list(records[0].keys())
-
-    worksheet.append(columns)
+    # A write-only workbook streams its rows to disk, so a large table does not fill the memory.
+    workbook = Workbook(write_only=True)
+    worksheet = workbook.create_sheet(title=table_name[:31])
+    columns = list(records[0]) if records else []
+    worksheet.append([_sheet_value(worksheet, column) for column in columns])
     for record in records:
         worksheet.append(
-            [_printable(_serialize_record_value(record.get(col))) for col in columns]
+            [_sheet_value(worksheet, record.get(column)) for column in columns]
         )
-    _store_formulas_as_text(worksheet)
 
     output = io.BytesIO()
     workbook.save(output)
@@ -887,7 +877,6 @@ def download_table_filtered(
     current_user: Row = Depends(get_current_user),
     database: Database = Depends(get_database),
 ):
-    _require_owned_group(database=database, group_id=group_id, user_id=current_user.id)
     records = _get_table_records(group_id, table_name, current_user, database)
     filtered_records = _apply_export_filters(records, payload)
 
@@ -911,14 +900,8 @@ def download_table_filtered(
         }
         return Response(content=content, media_type="application/json", headers=headers)
 
-    columns: list[str] = []
-    if filtered_records:
-        seen_columns: dict[str, None] = {}
-        for row in filtered_records:
-            for key in row:
-                seen_columns.setdefault(key, None)
-        columns = list(seen_columns.keys())
-
+    # The header stays even when no row matches.
+    columns = list(records[0]) if records else []
     headers = {
         "Content-Disposition": _content_disposition_attachment(
             f"{table_name}.filtered.csv"
@@ -942,15 +925,15 @@ def delete_log_file_route(
         database=database, group_id=str(group.id), file_id=file_id
     )
 
-    # 1. Drop megabase tables created by this file's processes
-    _cleanup_generated_tables_for_file(
-        database=database, group_id=str(group.id), file_id=log_file.id
-    )
-
-    # 2. Delete the file and its processes
+    # 1. Delete the file, its processes, and the records of its tables
+    table_names = file_table_names(database, log_file.id)
     with database.batch() as batch:
+        forget_tables(batch, group.id, table_names)
         batch.execute("DELETE FROM log_processes WHERE file_id=?", (log_file.id,))
         batch.execute("DELETE FROM log_files WHERE id=?", (log_file.id,))
+
+    # 2. Drop its megabase tables, only now that nothing lists them
+    drop_tables(table_names)
 
     # 3. Delete the underlying asset if no other files reference it
     delete_file(asset_id=log_file.asset_id, db=database)
@@ -1167,14 +1150,27 @@ def create_entry_process(
             detail="No files available to process.",
         )
 
+    # A file that is still being parsed is not queued again: each run calls the AI model and would replace the other.
+    parsing = {
+        row.file_id
+        for row in database.execute(
+            "SELECT file_id FROM log_processes WHERE group_id=? AND status IN ('queued','processing')",
+            (group.id,),
+        )
+    }
+    selected_file_ids = [
+        file_id for file_id in selected_file_ids if file_id not in parsing
+    ]
+    if not selected_file_ids:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=ALREADY_PARSING
+        )
+
     process_ids: list[str] = []
     errors: list[str] = []
     for file_id in selected_file_ids:
         process_id: str | None = None
         try:
-            _cleanup_generated_tables_for_file(
-                database=database, group_id=str(group.id), file_id=file_id
-            )
             process_id = create_process(
                 group_id=str(group.id), file_ids=[file_id], file_id=file_id
             )
@@ -1381,10 +1377,15 @@ def stream_chat(
     messages.append(("user", payload.message))
 
     def event_generator():
-        for chunk in model.client.stream(messages):
-            if chunk.content:
-                data = json.dumps({"token": chunk.content})
-                yield f"data: {data}\n\n"
+        try:
+            for chunk in model.client.stream(messages):
+                if chunk.content:
+                    data = json.dumps({"token": chunk.content})
+                    yield f"data: {data}\n\n"
+        except Exception:
+            logger.exception("Chat stream failed")
+            error = {"error": "The AI model could not finish this response. Try again."}
+            yield f"data: {json.dumps(error)}\n\n"
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
@@ -1729,10 +1730,12 @@ def execute_group_query(
     except Exception as error:
         elapsed_ms = (time.monotonic() - start_time) * 1000
         logger.exception("SQL query failed for entry %s", group_id)
+        # The database's own message helps to correct the query. Anything else is internal.
+        reason = error if isinstance(error, SqlError) else "Try again."
         return QueryResponse(
             status="error",
             execution_time_ms=round(elapsed_ms, 2),
-            message=f"Query failed: {error}",
+            message=f"Query failed: {reason}",
         )
 
 
@@ -1862,18 +1865,25 @@ def generate_workbook_report(
         )
         chart.add_data(data, titles_from_data=True)
         chart.set_categories(categories)
-        summary_sheet.add_chart(chart, "D3")
-    _store_formulas_as_text(summary_sheet)
+        summary_sheet.add_chart(chart, "E3")
 
     # Data sheets
     megabase_database = megabase()
+    row_index += 1
+    for column, label in enumerate(("Sheet", "Rows", "Rows Included"), start=1):
+        summary_sheet.cell(row=row_index, column=column, value=label)
     for table in tables:
-        sheet_title = table.table[:31]
-        if sheet_title in workbook.sheetnames:
-            sheet_title = f"{sheet_title[:28]}_{tables.index(table)}"
-        worksheet = workbook.create_sheet(title=sheet_title)
+        worksheet = workbook.create_sheet(
+            title=_sheet_title(table.name or table.table, workbook.sheetnames)
+        )
+        row_index += 1
+        summary_sheet.cell(row=row_index, column=1, value=worksheet.title)
 
         try:
+            total = count_rows(megabase_database, table.table)
+            included = min(total, _MAX_WORKBOOK_EXPORT_ROWS_PER_TABLE)
+            summary_sheet.cell(row=row_index, column=2, value=total)
+            summary_sheet.cell(row=row_index, column=3, value=included)
             rows = sample_rows(
                 megabase_database, table.table, _MAX_WORKBOOK_EXPORT_ROWS_PER_TABLE
             )
@@ -1899,6 +1909,7 @@ def generate_workbook_report(
         except Exception:
             logger.exception("logs operation failed")
             worksheet.append(["This table could not be loaded."])
+    _store_formulas_as_text(summary_sheet)
 
     output = io.BytesIO()
     workbook.save(output)

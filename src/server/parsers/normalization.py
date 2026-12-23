@@ -21,6 +21,10 @@ _TIMESTAMP_FORMATS = [
     "%b %d %H:%M:%S",
 ]
 
+# Every other ISO spelling, such as `2025-01-01T08:00:00`, `2025-01-01T08:00`, or `2025-01-01 08:00:00,123`. The dashes
+# and the time are required, so a compact number such as `20250101` stays a number.
+_ISO_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
+
 # Log level keywords
 _LOG_LEVEL_KEYWORDS = {
     "trace": "TRACE",
@@ -109,6 +113,25 @@ def coerce_scalar(value: str) -> Any:
     return stripped
 
 
+def _parse_text_timestamp(text: str) -> datetime | None:
+    """Parse the common timestamp formats; a timestamp without a zone counts as UTC."""
+    parsed: datetime | None = None
+    if _ISO_TIMESTAMP_RE.match(text):
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            pass
+    for fmt in _TIMESTAMP_FORMATS if parsed is None else ():
+        try:
+            parsed = datetime.strptime(text, fmt)
+            break
+        except ValueError:
+            continue
+    if parsed is not None and parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed
+
+
 def normalize_iso_timestamp(value: str) -> str | None:
     """Try to parse a timestamp string and return ISO-8601 format.
 
@@ -139,16 +162,8 @@ def normalize_iso_timestamp(value: str) -> str | None:
         except (ValueError, OSError):
             pass
 
-    for fmt in _TIMESTAMP_FORMATS:
-        try:
-            dt = datetime.strptime(stripped, fmt)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=UTC)
-            return dt.isoformat()
-        except ValueError:
-            continue
-
-    return None
+    parsed = _parse_text_timestamp(stripped)
+    return None if parsed is None else parsed.isoformat()
 
 
 def parse_timestamp(value: Any) -> datetime | None:
@@ -196,16 +211,7 @@ def parse_timestamp(value: Any) -> datetime | None:
                     return dt
             except (ValueError, OSError):
                 pass
-        # Common timestamp formats
-        for fmt in _TIMESTAMP_FORMATS:
-            try:
-                dt = datetime.strptime(stripped, fmt)
-                if dt.tzinfo is None:
-                    dt = dt.replace(tzinfo=UTC)
-                return dt
-            except ValueError:
-                continue
-        return None
+        return _parse_text_timestamp(stripped)
     return None
 
 

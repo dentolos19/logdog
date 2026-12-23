@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Iterator
 from typing import Any, ClassVar
 
+from lib.database import MAX_ROW_BYTES
 from parsers.binary import (
     detect_magic,
     extract_printable_strings,
@@ -70,6 +71,8 @@ MAX_JSON_DEPTH = 8
 # ── Generic record normalization (CSV-aware) ───────────────────────────
 
 CSV_DELIMITERS = ",\t|;"
+# Python stops at 128 KB per field by default, and one stack trace can be longer. A table row holds up to 1.9 MB.
+csv.field_size_limit(MAX_ROW_BYTES)
 
 # Regex for detecting lines that look like the start of a log record
 # Matches: ISO timestamps, US date format, syslog-like dates
@@ -1056,6 +1059,9 @@ def _merge_enriched_fields(
     original_message = row.get("message", "")
 
     for key, value in enriched.items():
+        # The message and the raw line often hold the same fields, which need only one column.
+        if key in row and str(row[key]) == str(value):
+            continue
         if key in ("timestamp", "message", "level", "severity"):
             row[key] = value
         elif key in row:
@@ -1066,7 +1072,7 @@ def _merge_enriched_fields(
         else:
             row[key] = value
 
-    if "message" in enriched and had_message:
+    if had_message and row["message"] != original_message:
         row["message_raw"] = original_message
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import bz2
+import codecs
 import csv
 import gzip
 import io
@@ -13,6 +14,7 @@ import tarfile
 import uuid
 import zipfile
 import zlib
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time
 from typing import Any
@@ -185,7 +187,7 @@ def run_parse_job(
         # Claim the queued process, so it runs once even if it is enqueued twice.
         claimed = db.execute(
             f"""UPDATE log_processes SET status='processing', error=NULL, updated_at={NOW}
-            WHERE id=? AND group_id=? AND status='queued' RETURNING id""",
+            WHERE id=? AND group_id=? AND status='queued' RETURNING id, file_id""",
             (process_id, str(group_id)),
         ).first()
         if claimed is None:
@@ -235,6 +237,7 @@ def run_parse_job(
             result=pipeline_result,
             process_id=process_id,
             process_result=_serialize_process_result(pipeline_result),
+            file_id=claimed.file_id,
         )
         logger.info("run_parse_job: process=%s completed", process_id)
     except ValueError as error:
@@ -258,6 +261,41 @@ def fail_interrupted_processes(before: datetime) -> int:
         )
         .rowcount
     )
+
+
+def file_table_names(db: Database, file_id: str) -> set[str]:
+    """The tables every finished process of a file recorded, including any that are already gone."""
+    rows = db.execute(
+        """SELECT DISTINCT definition.value->>'table_name' AS name
+        FROM log_processes, json_each(log_processes.result, '$.table_definitions') AS definition
+        WHERE log_processes.file_id=?""",
+        (file_id,),
+    )
+    return {row.name for row in rows if row.name}
+
+
+def forget_tables(batch: Batch, group_id: str, table_names: set[str]) -> None:
+    """Delete the records of a group's tables and their summaries; the tables themselves are dropped afterwards."""
+    names = sorted(table_names)
+    batch.execute(
+        """DELETE FROM log_tables WHERE group_id=?
+        AND "table" IN (SELECT value FROM json_each(?))""",
+        (group_id, names),
+    )
+    batch.execute(
+        """DELETE FROM log_table_summaries WHERE group_id=?
+        AND table_name IN (SELECT value FROM json_each(?))""",
+        (group_id, names),
+    )
+
+
+def drop_tables(table_names: Iterable[str]) -> None:
+    tables = megabase()
+    for table_name in table_names:
+        try:
+            megabase_drop_table(tables, table_name)
+        except Exception:
+            logger.exception("Could not drop table %s", table_name)
 
 
 # ── File input resolution ────────────────────────────────────────────────
@@ -315,10 +353,13 @@ def _resolve_file_inputs(
 
 
 def _decode_bytes(raw_bytes: bytes, filename: str) -> str:
+    # Windows tools often start a file with a byte order mark, which is not part of its first value.
+    if raw_bytes.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return raw_bytes.decode("utf-16", errors="replace")
     if _is_hex_dump(raw_bytes):
         return _decode_hex_dump(raw_bytes)
     try:
-        return raw_bytes.decode("utf-8")
+        return raw_bytes.decode("utf-8-sig")
     except UnicodeDecodeError:
         try:
             return raw_bytes.decode("latin-1")
@@ -446,7 +487,18 @@ def _decode_payload(
         return workbook_inputs
     budget.members, budget.total_bytes = previous_budget
 
-    archive_members = _extract_archive_members(filename, raw_bytes, budget)
+    try:
+        archive_members = _extract_archive_members(filename, raw_bytes, budget)
+    except (
+        EOFError,
+        OSError,
+        zipfile.BadZipFile,
+        tarfile.TarError,
+        zlib.error,
+    ) as error:
+        raise ValueError(
+            f"The archive '{filename}' is damaged or incomplete."
+        ) from error
     if archive_members:
         expanded: list[FileInput] = []
         for member_name, member_bytes in archive_members:
@@ -593,7 +645,11 @@ def _serialize_xlsx_cell(value: Any) -> Any:
 def _read_zip_member(
     zf: zipfile.ZipFile, info: zipfile.ZipInfo, raw_bytes: bytes
 ) -> bytes:
-    # ZipFile.open validates names, encryption, and overlapping entries. Read
+    if info.flag_bits & 0x1:
+        raise ValueError(
+            f"Archive member '{info.filename}' is encrypted. Upload it without a password."
+        )
+    # ZipFile.open validates names and overlapping entries. Read
     # the compressed stream separately so forged uncompressed sizes cannot
     # make ZipExtFile silently truncate a member before checking its CRC.
     with zf.open(info):
@@ -1063,10 +1119,12 @@ def _persist_artifacts(
     result: ParserPipelineResult,
     process_id: str | None = None,
     process_result: str | None = None,
+    file_id: str | None = None,
 ) -> None:
     """Write each table to the megabase, then record the tables and the finished process in one batch.
 
-    The batch is guarded on the process still running, so a file deleted mid-parse leaves no orphaned tables.
+    The batch is guarded on the process still running, so a file deleted mid-parse leaves no orphaned tables. The
+    tables of the file's earlier processes are replaced only here, so a failed parse keeps the data it had.
     """
     tables = megabase()
     created: list[str] = []
@@ -1085,6 +1143,7 @@ def _persist_artifacts(
                 "Persisted table=%s rows=%d", table_definition.table_name, inserted
             )
 
+        replaced = file_table_names(db, file_id) if file_id is not None else set()
         with db.batch() as batch:
             if process_id is not None:
                 batch.guard(
@@ -1100,13 +1159,12 @@ def _persist_artifacts(
                     WHERE id=?""",
                     (process_result, process_id),
                 )
+            if replaced:
+                forget_tables(batch, str(group_id), replaced)
     except Exception:
-        for table_name in created:
-            try:
-                megabase_drop_table(tables, table_name)
-            except Exception:
-                logger.exception("Could not drop unrecorded table %s", table_name)
+        drop_tables(created)
         raise
+    drop_tables(replaced)
 
 
 def _ensure_megabase_table(megabase_db: Database, table_definition: Any) -> None:

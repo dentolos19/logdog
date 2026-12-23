@@ -14,6 +14,8 @@ from typing import Any
 from lib.database import Database
 from parsers.normalization import sanitize_db_value
 
+PAGE_ROWS = 5000
+
 TYPES = {
     "uuid": "TEXT",
     "string": "TEXT",
@@ -181,9 +183,20 @@ def query_records(db: Database, table_name: str, limit: int = 100, offset: int =
     return [
         dict(row)
         for row in db.execute(
-            f"SELECT * FROM {quote(table_name)} LIMIT ? OFFSET ?", (limit, offset)
+            f"SELECT * FROM {quote(table_name)} LIMIT ? OFFSET ?",
+            (limit, offset),
         )
     ]
+
+
+def all_records(db: Database, table_name: str) -> list[dict]:
+    """Every row in insertion order, read in pages so one response never has to hold a large table."""
+    records: list[dict] = []
+    while True:
+        page = query_records(db, table_name, PAGE_ROWS, len(records))
+        records.extend(page)
+        if len(page) < PAGE_ROWS:
+            return records
 
 
 def sample_rows(db: Database, table_name: str, limit: int) -> list[dict]:

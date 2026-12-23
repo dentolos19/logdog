@@ -1,3 +1,4 @@
+import codecs
 import gzip
 import io
 import struct
@@ -17,7 +18,7 @@ from fastapi import HTTPException, UploadFile
 import fixtures  # noqa: F401
 from lib.database import Row
 from parsers import orchestrator
-from parsers.engine import UniversalAIParser
+from parsers.engine import UniversalAIParser, normalize_records
 from parsers.normalization import parse_timestamp
 from parsers.preprocessor import FileInput, LogPreprocessorService
 from routes import logs
@@ -42,6 +43,26 @@ class ArchiveTests(unittest.TestCase):
             {"started", "finished"}.issubset({row["message"] for row in rows})
         )
 
+    def test_the_same_field_gets_one_column(self):
+        """The message and the raw line of a key-value log are the same text, so each field was found twice."""
+        files = [
+            FileInput(
+                filename="trace.log", content="tool=A status=OK\ntool=B status=OK\n"
+            )
+        ]
+        with patch(
+            "parsers.llm.LlmEngine.discover_schema_from_records", return_value=None
+        ):
+            result = UniversalAIParser().parse(
+                files, LogPreprocessorService(use_llm=False).classify(files)
+            )
+        columns = [column.name for column in result.table_definitions[0].columns]
+        self.assertEqual(
+            [name for name in columns if "tool" in name or "status" in name],
+            ["tool", "status"],
+        )
+        self.assertNotIn("message_raw", columns)
+
     def test_invalid_numeric_timestamp_does_not_abort_parsing(self):
         self.assertIsNone(parse_timestamp(float("inf")))
         self.assertIsNone(parse_timestamp(10**100))
@@ -49,6 +70,53 @@ class ArchiveTests(unittest.TestCase):
             parse_timestamp(1_700_000_000),
             datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC),
         )
+
+    def test_byte_order_marks_are_not_part_of_the_text(self):
+        text = "Time,Level\n2025-01-01,INFO\n"
+        for encoded in (
+            text.encode("utf-8-sig"),
+            text.encode("utf-16"),
+            codecs.BOM_UTF16_BE + text.encode("utf-16-be"),
+        ):
+            [decoded] = orchestrator._decode_payload("events.csv", encoded)
+            self.assertFalse(decoded.is_binary)
+            self.assertEqual(decoded.content, text)
+
+    def test_fields_longer_than_the_csv_default_keep_their_columns(self):
+        trace = "x" * 200_000
+        records = normalize_records(f'a,b\n1,"{trace}"\n2,short\n', "events.csv")
+        self.assertEqual([record["a"] for record in records], ["1", "2"])
+        self.assertEqual(records[0]["b"], trace)
+
+    def test_damaged_and_encrypted_archives_say_what_is_wrong(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("a.log", b"one")
+        encrypted = bytearray(archive.getvalue())
+        encrypted[6] |= 1
+        encrypted[encrypted.index(b"PK\x01\x02") + 8] |= 1
+        for contents, reason in (
+            (b"PK\x03\x04 not a zip", "damaged"),
+            (gzip.compress(b"one" * 1000)[:20], "damaged"),
+            (bytes(encrypted), "encrypted"),
+        ):
+            with self.assertRaisesRegex(ValueError, reason):
+                orchestrator._decode_payload("logs.archive", contents)
+
+    def test_iso_timestamps_parse_in_every_common_spelling(self):
+        expected = datetime(2025, 1, 1, 8, 30, tzinfo=UTC)
+        for text in (
+            "2025-01-01T08:30:00",
+            "2025-01-01T08:30",
+            "2025-01-01 08:30:00,000",
+            "2025-01-01T08:30:00.000000Z",
+            "2025-01-01T16:30:00+08:00",
+            "2025-01-01 16:30:00+0800",
+            "01/01/2025 08:30:00",
+        ):
+            self.assertEqual(parse_timestamp(text), expected, text)
+        for text in ("20250101", "2025-01-01T99:99", "2025-W01-1", "hello"):
+            self.assertIsNone(parse_timestamp(text), text)
 
     def test_zip_members_with_duplicate_names_keep_their_contents(self):
         archive = io.BytesIO()

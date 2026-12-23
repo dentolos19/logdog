@@ -16,7 +16,7 @@ import main
 from lib.database import connect, megabase
 from parsers import orchestrator
 from parsers.llm import LlmEngine
-from routes import logs
+from routes import auth, logs
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 
@@ -53,8 +53,8 @@ class WorkflowTest(unittest.TestCase):
         self.addCleanup(self.client.__exit__, None, None, None)
         self.addCleanup(fixtures.reset)
 
-    def sign_in(self):
-        credentials = {"email": "analyst@example.com", "password": "correct horse"}
+    def sign_in(self, email="analyst@example.com"):
+        credentials = {"email": email, "password": "correct horse"}
         response = self.client.post("/auth/register", json=credentials)
         self.assertEqual(response.status_code, 201, response.text)
         response = self.client.post("/auth/login", json=credentials)
@@ -97,6 +97,29 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(stats["processes"]["completed"], 2)
         self.assertIsNotNone(stats["avg_parser_confidence"])
 
+    def test_dashboard_lists_recent_and_failed_files(self):
+        self.sign_in()
+        first, process = self.upload("a.csv", b"a,b\n1,2\n3,4\n", "First")
+        second, _ = self.upload("empty.log", b"\n", "Second")
+        stats = self.client.get("/stats").json()
+        self.assertEqual(
+            [group["name"] for group in stats["recent_groups"]], ["Second", "First"]
+        )
+        self.assertEqual(stats["recent_groups"][1]["table_count"], 1)
+        empty, parsed = stats["recent_files"]
+        self.assertEqual((empty["name"], empty["status"]), ("empty.log", "failed"))
+        self.assertEqual((parsed["group_id"], parsed["row_count"]), (first, 2))
+        self.assertEqual(
+            parsed["table_id"], process["result"]["table_definitions"][0]["table_name"]
+        )
+        [failed] = stats["failed_files"]
+        self.assertEqual((failed["group_id"], failed["table_id"]), (second, None))
+        self.assertTrue(failed["error"])
+
+        self.sign_in("other@example.com")
+        stats = self.client.get("/stats").json()
+        self.assertEqual(stats["recent_files"] + stats["recent_groups"], [])
+
     def test_exports_neutralize_formulas_and_control_characters(self):
         self.sign_in()
         group_id, process = self.upload(
@@ -130,6 +153,143 @@ class WorkflowTest(unittest.TestCase):
         report = {"title": "R\x07", "sections": [{"heading": "H", "content": "a\x00"}]}
         response = self.client.post(f"/logs/{group_id}/report", json=report)
         self.assertEqual(response.status_code, 200)
+
+    def test_exports_include_every_row_and_match_the_page_filters(self):
+        self.sign_in()
+        content = "count,place,timestamp\n" + "".join(
+            f"{n},{'M\u00fcnchen' if n % 2 else 'Oslo'},2025-01-01T0{n % 3}:00:00\n"
+            for n in range(12_000)
+        )
+        group_id, process = self.upload("Fab: 7/large.csv", content.encode())
+        self.assertEqual(process["status"], "completed", process["error"])
+        definition = process["result"]["table_definitions"][0]
+        base = f"/logs/{group_id}/tables/{definition['table_name']}/download"
+
+        rows = list(csv.DictReader(io.StringIO(self.client.get(f"{base}/csv").text)))
+        self.assertEqual(
+            [row["count"] for row in rows], [str(n) for n in range(12_000)]
+        )
+        workbook = load_workbook(
+            io.BytesIO(self.client.get(f"{base}/xlsx").content), read_only=True
+        )
+        self.assertEqual(sum(1 for _ in workbook.worksheets[0].iter_rows()), 12_001)
+
+        def matches(**filters):
+            response = self.client.post(
+                f"{base}/filtered", json={"format": "json", **filters}
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            return len(response.json())
+
+        self.assertEqual(matches(search="m\u00fcnchen"), 6000)
+        # Column names are not part of a row's values.
+        self.assertEqual(matches(search="place"), 0)
+        self.assertEqual(matches(timestamp_from="2025-01-01T02:00:00.000Z"), 4000)
+
+        workbook = load_workbook(
+            io.BytesIO(self.client.post(f"/logs/{group_id}/workbook-report").content)
+        )
+        sheet = workbook.worksheets[1]
+        self.assertNotEqual(sheet.title, definition["table_name"][:31])
+        self.assertEqual(sheet.max_row, 10_001)
+        summary = [
+            [cell.value for cell in row[:3]] for row in workbook["Summary"].iter_rows()
+        ]
+        self.assertIn([sheet.title, 12_000, 10_000], summary)
+
+    def test_a_failed_parse_keeps_the_earlier_tables(self):
+        self.sign_in()
+        group_id, process = self.upload("a.csv", b"a,b\n1,2\n3,4\n")
+        table = process["result"]["table_definitions"][0]["table_name"]
+        url = f"/logs/{group_id}/tables/{table}/download/csv"
+        with mock.patch.object(
+            orchestrator, "_parse_and_merge", side_effect=RuntimeError("model down")
+        ):
+            self.client.post(f"/logs/{group_id}/processes", json={})
+        latest = self.client.get(f"/logs/{group_id}/processes").json()[0]
+        self.assertEqual(latest["status"], "failed")
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+        connect().execute(
+            "INSERT INTO log_table_summaries (id,group_id,table_name,content) VALUES ('s',?,?,'{}')",
+            (group_id, table),
+        )
+        self.client.post(f"/logs/{group_id}/processes", json={})
+        latest = self.client.get(f"/logs/{group_id}/processes").json()[0]
+        self.assertEqual(latest["status"], "completed")
+        # The new result replaces the earlier table, its summary, and nothing is left over.
+        self.assertEqual(self.client.get(url).status_code, 404)
+        replacement = latest["result"]["table_definitions"][0]["table_name"]
+        self.assertEqual(self.table_names(), [replacement])
+        self.assertEqual(
+            connect().execute("SELECT count(*) FROM log_table_summaries").scalar(), 0
+        )
+        file_id = latest["file_id"]
+        response = self.client.delete(f"/logs/{group_id}/files/{file_id}")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.table_names(), [])
+
+    def table_names(self):
+        return [row.table_name for row in megabase().execute("SELECT * FROM tables")]
+
+    def test_a_file_is_not_parsed_twice_at_once(self):
+        self.sign_in()
+        with mock.patch.object(logs, "enqueue_process") as enqueue:
+            group_id, _ = self.upload("a.log", b"one\n")
+            response = self.client.post(f"/logs/{group_id}/processes", json={})
+            self.assertEqual(response.status_code, 409, response.text)
+            self.assertEqual(enqueue.call_count, 1)
+
+    def test_users_cannot_reach_each_others_data(self):
+        self.sign_in()
+        group_id, process = self.upload("a.csv", b"a,b\n1,2\n3,4\n")
+        table = process["result"]["table_definitions"][0]["table_name"]
+        file_id = process["file_id"]
+        self.sign_in("other@example.com")
+        own_group, _ = self.upload("b.csv", b"a,b\n1,2\n3,4\n")
+        base = f"/logs/{group_id}"
+        attempts = [
+            ("GET", base, None),
+            ("PATCH", base, {"name": "x"}),
+            ("GET", f"{base}/files", None),
+            ("GET", f"{base}/files/{file_id}/download", None),
+            ("DELETE", f"{base}/files/{file_id}", None),
+            ("GET", f"{base}/processes", None),
+            ("POST", f"{base}/processes", {}),
+            ("GET", f"{base}/stats", None),
+            ("GET", f"{base}/insights", None),
+            ("POST", f"{base}/insights", None),
+            ("GET", f"{base}/chat/messages", None),
+            ("PUT", f"{base}/chat/messages", {"messages": []}),
+            ("POST", f"{base}/chat", {"message": "x"}),
+            ("POST", f"{base}/query", {"sql": f'SELECT * FROM "{table}"'}),
+            ("GET", f"{base}/tables/{table}/download/csv", None),
+            ("GET", f"{base}/tables/{table}/download/xlsx", None),
+            ("POST", f"{base}/tables/{table}/download/filtered", {}),
+            ("GET", f"{base}/tables/{table}/summarize", None),
+            ("POST", f"{base}/tables/{table}/summarize", None),
+            ("POST", f"{base}/report", {"title": "x", "sections": []}),
+            ("POST", f"{base}/workbook-report", None),
+            ("DELETE", base, None),
+            # The other user's own group does not open someone else's file or table.
+            ("GET", f"/logs/{own_group}/files/{file_id}/download", None),
+            ("POST", f"/logs/{own_group}/processes", {"file_ids": [file_id]}),
+            ("GET", f"/logs/{own_group}/tables/{table}/download/csv", None),
+        ]
+        for method, url, body in attempts:
+            response = self.client.request(method, url, json=body)
+            self.assertEqual(response.status_code, 404, f"{method} {url}")
+        query = {"sql": f'SELECT * FROM "{table}"'}
+        response = self.client.post(f"/logs/{own_group}/query", json=query)
+        self.assertEqual(response.json()["status"], "error")
+
+    def test_sign_in_takes_as_long_for_unknown_addresses(self):
+        with mock.patch.object(auth, "verify_password", return_value=False) as verify:
+            response = self.client.post(
+                "/auth/login", json={"email": "no@example.com", "password": "x"}
+            )
+        self.assertEqual(response.status_code, 401)
+        self.assertTrue(verify.call_args.args[1].startswith("$2"))
 
     def test_interrupted_processes_fail_and_recent_ones_stay(self):
         self.sign_in()
