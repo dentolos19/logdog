@@ -1,6 +1,7 @@
 import codecs
 import gzip
 import io
+import json
 import struct
 import tarfile
 import unittest
@@ -16,7 +17,7 @@ from uuid import uuid4
 from fastapi import HTTPException, UploadFile
 
 import fixtures  # noqa: F401
-from lib.database import Row
+from lib.database import Row, timestamp
 from parsers import orchestrator
 from parsers.engine import UniversalAIParser, normalize_records
 from parsers.normalization import parse_timestamp
@@ -41,6 +42,31 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertTrue(
             {"started", "finished"}.issubset({row["message"] for row in rows})
+        )
+
+    def test_the_landing_page_shows_what_the_parser_returns(self):
+        root = Path(__file__).resolve().parents[1]
+        shown = json.loads(
+            (root / "src/routes/(public)/-components/key-value-trace.json").read_text()
+        )
+        content = (root / "samples" / shown["file"]).read_text()
+        self.assertEqual(shown["lines"], content.splitlines())
+
+        files = [FileInput(filename=shown["file"], content=content)]
+        with patch(
+            "parsers.llm.LlmEngine.discover_schema_from_records", return_value=None
+        ):
+            result = UniversalAIParser().parse(
+                files, LogPreprocessorService(use_llm=False).classify(files)
+            )
+        rows = []
+        for row in next(iter(result.records.values())):
+            time = parse_timestamp(row["timestamp"])
+            assert time is not None
+            rows.append({**row, "timestamp": timestamp(time)})
+        self.assertCountEqual(
+            [[row.get(column) for column in shown["columns"]] for row in rows],
+            shown["rows"],
         )
 
     def test_the_same_field_gets_one_column(self):

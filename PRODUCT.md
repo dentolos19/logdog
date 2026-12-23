@@ -27,6 +27,7 @@ Logdog turns raw log files into structured, queryable tables without format-spec
 - A preprocessor expands archives and workbooks and classifies each file before selecting a parser pipeline.
 - Pipelines cover structured, semi-structured, and unstructured text through an AI-assisted universal parser, a raw ingest fallback, and a binary parser that extracts metadata and printable text.
 - Parsed records are stored as tables in a separate parsed-table database, and the parser's confidence is recorded with each process.
+- A file that failed can be parsed again. Its earlier tables stay until the new run succeeds, and a file that is already queued or processing cannot be queued twice.
 
 ### Upload Limits
 
@@ -37,7 +38,8 @@ Uploads are checked as a batch before any file is saved. Archives and workbook c
 ### Data Exploration
 
 - The Data tab lists the parsed tables of a log group, with per-table data views and AI-generated table summaries.
-- Tables can be downloaded as CSV or XLSX, including filtered subsets.
+- A table's page searches and filters its first rows by text, field, and UTC time range.
+- Tables can be downloaded as CSV or XLSX, and the rows that match the filters as CSV or JSON. Downloads always include every row. A table with more rows than an Excel sheet holds can only be downloaded as CSV.
 
 ### Chat Assistant
 
@@ -48,14 +50,13 @@ Chat SQL queries are read-only and may reference only tables belonging to the cu
 ### Reports
 
 - The Report tab generates an AI insight report with a summary, severity, top errors, a root cause hypothesis, a log sequence narrative, anomalies, and recommendations.
-- Users can export reports as Word documents and generate workbook reports.
+- Users can download a workbook of the log group, with a summary sheet and one sheet for each table, up to 10,000 rows each. The server can also export the report as a Word document, but the app does not offer it yet.
 
 ### Dashboard
 
-- The dashboard shows totals for log groups, files, and rows, process status counts, average parser confidence, and the distribution of detected formats.
-- A parser tester previews client-side format and level estimates for selected files without uploading them.
+- The dashboard shows totals for log groups, files, and rows, process status counts, average parser confidence, and the distribution of file formats.
+- It lists the newest files and log groups, each with a link, and the files whose latest run failed, with the reason.
 
 ## Out of Scope
 
 - Streaming ingestion or connecting live log sources. Logs enter Logdog only through file uploads.
-- A backend parser test endpoint. The dashboard parser tester runs only in the browser.

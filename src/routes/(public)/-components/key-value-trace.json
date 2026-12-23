@@ -1,0 +1,66 @@
+{
+  "file": "key_value_trace.log",
+  "columns": [
+    "timestamp",
+    "machine",
+    "tool",
+    "chamber",
+    "lot",
+    "wafer",
+    "recipe",
+    "step",
+    "pressure_pa",
+    "rf_power_w",
+    "status",
+    "extra"
+  ],
+  "lines": [
+    "timestamp=2025-01-01T00:05:00Z machine=MCH0004 tool=ETCH_01 chamber=C3 lot=LOT_0012 wafer=WFR_0023 recipe=RCP_0178 step=ASH pressure_pa=0.88 rf_power_w=300 status=OK",
+    "timestamp=2025-01-01T00:05:10Z machine=MCH0004 tool=ETCH_01 chamber=C3 lot=LOT_0012 wafer=WFR_0023 recipe=RCP_0178 step=ASH pressure_pa=0.95 rf_power_w=305 status=OK",
+    "timestamp=2025-01-01T00:05:20Z machine=MCH0004 tool=ETCH_01 chamber=C3 lot=LOT_0012 wafer=WFR_0023 recipe=RCP_0178 step=ASH pressure_pa=1.30 rf_power_w=260 status=WARN code=PRESSURE_SPIKE"
+  ],
+  "rows": [
+    [
+      "2025-01-01T00:05:00.000Z",
+      "MCH0004",
+      "ETCH_01",
+      "C3",
+      "LOT_0012",
+      "WFR_0023",
+      "RCP_0178",
+      "ASH",
+      0.88,
+      300,
+      "OK",
+      null
+    ],
+    [
+      "2025-01-01T00:05:10.000Z",
+      "MCH0004",
+      "ETCH_01",
+      "C3",
+      "LOT_0012",
+      "WFR_0023",
+      "RCP_0178",
+      "ASH",
+      0.95,
+      305,
+      "OK",
+      null
+    ],
+    [
+      "2025-01-01T00:05:20.000Z",
+      "MCH0004",
+      "ETCH_01",
+      "C3",
+      "LOT_0012",
+      "WFR_0023",
+      "RCP_0178",
+      "ASH",
+      1.3,
+      260,
+      "WARN",
+      "{\"code\": \"PRESSURE_SPIKE\"}"
+    ]
+  ]
+}

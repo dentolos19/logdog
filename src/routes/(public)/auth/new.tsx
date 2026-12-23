@@ -4,10 +4,10 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useAuth } from "#/components/auth-provider";
 import { Turnstile } from "#/components/turnstile";
 import { Button } from "#/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "#/components/ui/card";
 import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from "#/components/ui/field";
 import { Input } from "#/components/ui/input";
 import { Spinner } from "#/components/ui/spinner";
+import { AuthShell } from "#/routes/(public)/auth/-components/auth-shell";
 
 type FormError = { field?: "email" | "password" | "confirm-password"; message: string };
 
@@ -69,6 +69,9 @@ function RegisterPage() {
 
     if (validationError !== null || turnstileToken === null) {
       setError(validationError);
+      if (validationError?.field !== undefined) {
+        document.getElementById(validationError.field)?.focus();
+      }
       return;
     }
 
@@ -86,88 +89,86 @@ function RegisterPage() {
   };
 
   return (
-    <main className={"flex min-h-dvh items-center justify-center p-4"}>
-      <Card className={"w-full max-w-sm"}>
-        <CardHeader>
-          <CardTitle className={"text-xl"}>
-            <h1>Sign Up</h1>
-          </CardTitle>
-          <CardDescription>Enter your details below to get started.</CardDescription>
-        </CardHeader>
-
-        <CardContent>
-          <form className={"flex flex-col gap-4"} noValidate onSubmit={onSubmit}>
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor={"email"}>Email</FieldLabel>
-                <FieldContent>
-                  <Input
-                    autoComplete={"email"}
-                    aria-describedby={error?.field === "email" ? "email-error" : undefined}
-                    aria-invalid={error?.field === "email"}
-                    id={"email"}
-                    onChange={(event) => setEmail(event.target.value)}
-                    placeholder={"you@example.com"}
-                    type={"email"}
-                    value={email}
-                  />
-                  {error?.field === "email" && <FieldError id={"email-error"}>{error.message}</FieldError>}
-                </FieldContent>
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor={"password"}>Password</FieldLabel>
-                <FieldContent>
-                  <Input
-                    autoComplete={"new-password"}
-                    aria-describedby={error?.field === "password" ? "password-error" : undefined}
-                    aria-invalid={error?.field === "password"}
-                    id={"password"}
-                    onChange={(event) => setPassword(event.target.value)}
-                    type={"password"}
-                    value={password}
-                  />
-                  {error?.field === "password" && <FieldError id={"password-error"}>{error.message}</FieldError>}
-                </FieldContent>
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor={"confirm-password"}>Confirm Password</FieldLabel>
-                <FieldContent>
-                  <Input
-                    autoComplete={"new-password"}
-                    aria-describedby={error?.field === "confirm-password" ? "confirm-password-error" : undefined}
-                    aria-invalid={error?.field === "confirm-password"}
-                    id={"confirm-password"}
-                    onChange={(event) => setConfirmPassword(event.target.value)}
-                    type={"password"}
-                    value={confirmPassword}
-                  />
-                  {error?.field === "confirm-password" && (
-                    <FieldError id={"confirm-password-error"}>{error.message}</FieldError>
-                  )}
-                </FieldContent>
-              </Field>
-
-              <Turnstile key={challenge} onToken={setTurnstileToken} />
-
-              {error !== null && error.field === undefined && <FieldError>{error.message}</FieldError>}
-
-              <Button className={"w-full"} disabled={isSubmitting} type={"submit"}>
-                {isSubmitting && <Spinner />}
-                Sign Up
-              </Button>
-            </FieldGroup>
-          </form>
-        </CardContent>
-
-        <CardFooter className={"justify-center text-sm text-muted-foreground"}>
-          Already have an account?&nbsp;
-          <Link className={"text-foreground underline-offset-4 hover:underline"} to={"/auth"}>
+    <AuthShell
+      description={"Enter your details below to get started."}
+      footer={
+        <>
+          Already have an account?
+          <Link
+            className={
+              "rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"
+            }
+            to={"/auth"}
+          >
             Sign In
           </Link>
-        </CardFooter>
-      </Card>
-    </main>
+        </>
+      }
+      title={"Sign Up"}
+    >
+      <form className={"flex flex-col gap-4"} noValidate onSubmit={onSubmit}>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor={"email"}>Email</FieldLabel>
+            <FieldContent>
+              <Input
+                autoComplete={"email"}
+                aria-describedby={error?.field === "email" ? "email-error" : undefined}
+                aria-invalid={error?.field === "email"}
+                id={"email"}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder={"you@example.com"}
+                type={"email"}
+                value={email}
+              />
+              {error?.field === "email" && <FieldError id={"email-error"}>{error.message}</FieldError>}
+            </FieldContent>
+          </Field>
+
+          <Field>
+            <FieldLabel htmlFor={"password"}>Password</FieldLabel>
+            <FieldContent>
+              <Input
+                autoComplete={"new-password"}
+                aria-describedby={error?.field === "password" ? "password-error" : undefined}
+                aria-invalid={error?.field === "password"}
+                id={"password"}
+                onChange={(event) => setPassword(event.target.value)}
+                type={"password"}
+                value={password}
+              />
+              {error?.field === "password" && <FieldError id={"password-error"}>{error.message}</FieldError>}
+            </FieldContent>
+          </Field>
+
+          <Field>
+            <FieldLabel htmlFor={"confirm-password"}>Confirm Password</FieldLabel>
+            <FieldContent>
+              <Input
+                autoComplete={"new-password"}
+                aria-describedby={error?.field === "confirm-password" ? "confirm-password-error" : undefined}
+                aria-invalid={error?.field === "confirm-password"}
+                id={"confirm-password"}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                type={"password"}
+                value={confirmPassword}
+              />
+              {error?.field === "confirm-password" && (
+                <FieldError id={"confirm-password-error"}>{error.message}</FieldError>
+              )}
+            </FieldContent>
+          </Field>
+
+          <Turnstile key={challenge} onToken={setTurnstileToken} />
+
+          {error !== null && error.field === undefined && <FieldError>{error.message}</FieldError>}
+
+          <Button className={"w-full"} disabled={isSubmitting} type={"submit"}>
+            {isSubmitting && <Spinner data-icon={"inline-start"} />}
+            Sign Up
+          </Button>
+        </FieldGroup>
+      </form>
+    </AuthShell>
   );
 }
