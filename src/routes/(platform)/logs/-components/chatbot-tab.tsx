@@ -12,6 +12,16 @@ import {
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "#/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "#/components/ui/alert-dialog";
 import { Avatar, AvatarFallback } from "#/components/ui/avatar";
 import { Bubble, BubbleContent } from "#/components/ui/bubble";
 import { Button } from "#/components/ui/button";
@@ -30,7 +40,7 @@ import {
 import { Spinner } from "#/components/ui/spinner";
 import { generateChatSuggestions, streamLogChat } from "#/lib/chat";
 import { getLogChatMessages, replaceLogChatMessages } from "#/lib/logs";
-import { ChatMessageItem } from "#/routes/(platform)/logs/-components/chat-message";
+import { ChatMessageItem, getMessageWidgets } from "#/routes/(platform)/logs/-components/chat-message";
 
 type ChatbotTabProps = {
   entryId: string;
@@ -50,7 +60,7 @@ const STARTER_MESSAGES: StarterMessage[] = [
       "Summarize all logs in this group. Use sensible defaults: count rows, preview data, check fields, and describe each table. Do not ask what to include.",
   },
   {
-    display: "Show me a summary of all uploaded data.",
+    display: "Show me a summary of all uploaded data",
     prompt:
       "Show me a summary of all uploaded data across every table. Use sensible defaults and do not ask follow-up questions.",
   },
@@ -105,8 +115,9 @@ function restoreUIMessages(
 }
 
 function hasVisibleContent(message: UIMessage) {
-  return message.parts.some(
-    (part) => part.type === "text" && typeof part.content === "string" && part.content.length > 0,
+  return (
+    message.parts.some((part) => part.type === "text" && typeof part.content === "string" && part.content.length > 0) ||
+    getMessageWidgets(message).length > 0
   );
 }
 
@@ -178,6 +189,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
     return map;
   }, [tables]);
   const [draftMessage, setDraftMessage] = useState("");
+  const [isClearAlertOpen, setIsClearAlertOpen] = useState(false);
   const [hydrateError, setHydrateError] = useState<string | null>(null);
   const [persistError, setPersistError] = useState<string | null>(null);
   const [isHydrating, setIsHydrating] = useState(true);
@@ -205,6 +217,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
       setHydrateError(null);
       setPersistError(null);
       setIsHydrating(true);
+      hasHydratedRef.current = false;
 
       try {
         const savedMessages = await getLogChatMessages(entryId);
@@ -218,7 +231,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
         setMessages(restoredMessages);
       } catch (hydrateError) {
         if (!cancelled) {
-          setHydrateError(hydrateError instanceof Error ? hydrateError.message : "Failed to load chat history.");
+          setHydrateError(hydrateError instanceof Error ? hydrateError.message : "Could not load the chat history.");
           setMessages([]);
         }
       } finally {
@@ -240,7 +253,8 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
       return;
     }
 
-    if (hasHydratedRef.current && messagesEqual(messages, hydratedMessagesRef.current)) {
+    // Saving replaces the whole history, so a chat that failed to load must not be saved over it.
+    if (!hasHydratedRef.current || messagesEqual(messages, hydratedMessagesRef.current)) {
       return;
     }
 
@@ -255,7 +269,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
         });
       } catch (persistError) {
         if (!cancelled) {
-          setPersistError(persistError instanceof Error ? persistError.message : "Failed to save chat history.");
+          setPersistError(persistError instanceof Error ? persistError.message : "Could not save the chat history.");
         }
       }
     };
@@ -292,7 +306,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
     try {
       await replaceLogChatMessages(entryId, { messages: [] });
     } catch {
-      setPersistError("Failed to clear chat history.");
+      setPersistError("Could not clear the chat history.");
     }
   }, [entryId, setMessages, stop]);
 
@@ -376,10 +390,10 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {(hydrateError !== null || persistError !== null || error !== undefined) && (
         <div className="mx-auto flex w-full max-w-4xl flex-wrap gap-2 px-4 pt-3">
-          {hydrateError !== null && <ErrorBadge label={"Load failed"} message={hydrateError} />}
-          {persistError !== null && <ErrorBadge label={"Save failed"} message={persistError} />}
+          {hydrateError !== null && <ErrorBadge label={"Could Not Load"} message={hydrateError} />}
+          {persistError !== null && <ErrorBadge label={"Could Not Save"} message={persistError} />}
           {error !== undefined && (
-            <ErrorBadge label={"Chat failed"} message={error.message || "Failed to generate a response."} />
+            <ErrorBadge label={"No Response"} message={error.message || "Could not generate a response."} />
           )}
         </div>
       )}
@@ -471,6 +485,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
           <form onSubmit={onSubmit}>
             <InputGroup className="bg-background shadow-sm">
               <InputGroupTextarea
+                aria-label="Message"
                 className="max-h-48 min-h-12"
                 disabled={isLoading}
                 onChange={(event) => setDraftMessage(event.currentTarget.value)}
@@ -491,24 +506,24 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
                   {hasMessages && (
                     <InputGroupButton
                       disabled={isLoading}
-                      onClick={() => void handleClearChat()}
+                      onClick={() => setIsClearAlertOpen(true)}
                       size="icon-xs"
                       type="button"
                       variant="ghost"
                     >
                       <EraserIcon />
-                      <span className="sr-only">Clear chat</span>
+                      <span className="sr-only">Clear Chat</span>
                     </InputGroupButton>
                   )}
                   {isLoading ? (
                     <InputGroupButton onClick={stop} size="icon-sm" type="button" variant="secondary">
                       <Spinner />
-                      <span className="sr-only">Stop response</span>
+                      <span className="sr-only">Stop Response</span>
                     </InputGroupButton>
                   ) : (
                     <InputGroupButton disabled={!draftMessage.trim()} size="icon-sm" type="submit" variant="default">
                       <SendHorizontalIcon />
-                      <span className="sr-only">Send message</span>
+                      <span className="sr-only">Send Message</span>
                     </InputGroupButton>
                   )}
                 </div>
@@ -517,6 +532,23 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
           </form>
         </div>
       </div>
+
+      <AlertDialog onOpenChange={setIsClearAlertOpen} open={isClearAlertOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Clear Chat?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete every message in this chat. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void handleClearChat()} variant="destructive">
+              Clear Chat
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

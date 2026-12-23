@@ -18,6 +18,7 @@ import { z } from "zod";
 import { getEnv } from "#/environment";
 import { logError } from "#/lib/http.server";
 import { limitChat } from "#/lib/protection.server";
+import { widgetSchema } from "#/lib/widgets";
 
 const ACCESS_TOKEN_COOKIE = "logdog-access-token";
 
@@ -80,33 +81,6 @@ const getSqlCommandTemplatesInputSchema = z.object({
     .optional()
     .describe("Optional table name to substitute into SQL templates. Double quotes are applied automatically."),
 });
-
-const widgetStatsItemSchema = z.object({
-  label: z.string(),
-  value: z.union([z.string(), z.number()]),
-  description: z.string().optional(),
-});
-
-const renderWidgetInputSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("data_table"),
-    columns: z.array(z.string()).min(1),
-    rows: z.array(z.array(z.unknown())),
-    title: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal("chart"),
-    chart_type: z.enum(["bar", "line", "pie"]),
-    data: z.array(z.record(z.string(), z.unknown())).min(1),
-    x_key: z.string(),
-    y_key: z.string(),
-    title: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal("stats"),
-    stats: z.array(widgetStatsItemSchema).min(1),
-  }),
-]);
 
 function getErrorMessage(error: unknown, fallbackMessage: string) {
   return error instanceof Error ? error.message : fallbackMessage;
@@ -675,7 +649,7 @@ function createLogChatServerTools(options: { entryId: string; origin: string; au
     name: "render_widget",
     description:
       "Render a visual widget in the chat. Use type 'data_table' for tabular results, 'chart' for bar/line/pie charts, or 'stats' for key metric cards.",
-    inputSchema: renderWidgetInputSchema,
+    inputSchema: widgetSchema,
     outputSchema: z.object({
       type: z.string(),
       message: z.string(),
@@ -842,7 +816,8 @@ export const generateChatSuggestions = createServerFn({ method: "POST" })
         body: JSON.stringify({
           model: orModel,
           messages: [{ role: "system", content: suggestionSystemPrompt }, ...data.recentMessages],
-          max_tokens: 150,
+          // Reasoning models think within this limit before they answer.
+          max_tokens: 1000,
           temperature: 0.3,
         }),
         signal: AbortSignal.timeout(SUGGESTIONS_TIMEOUT),
@@ -868,6 +843,7 @@ export const generateChatSuggestions = createServerFn({ method: "POST" })
             .slice(0, 4);
         }
       }
+      throw new Error("The model did not return a list of suggestions.");
     } catch (error) {
       logError("chat_suggestions_failed", error);
     }

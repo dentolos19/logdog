@@ -15,17 +15,14 @@ const CHART_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var
 
 export function WidgetChart({ chart_type, data, x_key, y_key, title }: WidgetChartProps) {
   const chartConfig = useMemo<ChartConfig>(() => {
-    const config: ChartConfig = {};
-    config[y_key] = { label: y_key, color: CHART_COLORS[0] };
-    return config;
+    return { value: { label: y_key, color: CHART_COLORS[0] } };
   }, [y_key]);
 
   const sanitizedData = useMemo(
     () =>
       data.map((item) => ({
-        ...item,
-        [x_key]: item[x_key] ?? "",
-        [y_key]: typeof item[y_key] === "number" ? item[y_key] : Number.parseFloat(String(item[y_key])) || 0,
+        name: String(item[x_key] ?? ""),
+        value: typeof item[y_key] === "number" ? item[y_key] : Number.parseFloat(String(item[y_key])) || 0,
       })),
     [data, x_key, y_key],
   );
@@ -37,18 +34,18 @@ export function WidgetChart({ chart_type, data, x_key, y_key, title }: WidgetCha
         {chart_type === "bar" ? (
           <BarChart accessibilityLayer data={sanitizedData}>
             <CartesianGrid vertical={false} />
-            <XAxis axisLine={false} dataKey={x_key} tick={{ fontSize: 11 }} tickLine={false} tickMargin={8} />
+            <XAxis axisLine={false} dataKey={"name"} tick={{ fontSize: 11 }} tickLine={false} tickMargin={8} />
             <YAxis axisLine={false} tick={{ fontSize: 11 }} tickLine={false} />
             <ChartTooltip content={<ChartTooltipContent />} />
-            <Bar dataKey={y_key} fill={`var(--color-${y_key})`} radius={[4, 4, 0, 0]} />
+            <Bar dataKey={"value"} fill={"var(--color-value)"} radius={[4, 4, 0, 0]} />
           </BarChart>
         ) : chart_type === "line" ? (
           <LineChart accessibilityLayer data={sanitizedData}>
             <CartesianGrid vertical={false} />
-            <XAxis axisLine={false} dataKey={x_key} tick={{ fontSize: 11 }} tickLine={false} tickMargin={8} />
+            <XAxis axisLine={false} dataKey={"name"} tick={{ fontSize: 11 }} tickLine={false} tickMargin={8} />
             <YAxis axisLine={false} tick={{ fontSize: 11 }} tickLine={false} />
             <ChartTooltip content={<ChartTooltipContent />} />
-            <Line dataKey={y_key} dot={false} stroke={`var(--color-${y_key})`} strokeWidth={2} />
+            <Line dataKey={"value"} dot={false} stroke={"var(--color-value)"} strokeWidth={2} />
           </LineChart>
         ) : (
           <PieChart>
@@ -57,10 +54,10 @@ export function WidgetChart({ chart_type, data, x_key, y_key, title }: WidgetCha
               cx={"50%"}
               cy={"50%"}
               data={sanitizedData}
-              dataKey={y_key}
+              dataKey={"value"}
               label={({ name, percent }) => `${name} (${((percent ?? 0) * 100).toFixed(0)}%)`}
               labelLine={true}
-              nameKey={x_key}
+              nameKey={"name"}
               outerRadius={100}
             >
               {sanitizedData.map((_, index) => (

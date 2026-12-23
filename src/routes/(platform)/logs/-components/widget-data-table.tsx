@@ -5,20 +5,14 @@ import { useCallback, useMemo, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { type DataTableFeatures, dataTableFeatures } from "#/components/ui/data-table";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
+import { saveFile } from "#/lib/download";
+import { toCsvValue } from "#/lib/widgets";
 
 type WidgetDataTableProps = {
   columns: string[];
   rows: unknown[][];
   title?: string;
 };
-
-function escapeCsvValue(value: unknown): string {
-  const str = value === null || value === undefined ? "" : String(value);
-  if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
 
 export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -62,16 +56,10 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
   });
 
   const handleDownloadCsv = useCallback(() => {
-    const headerRow = columns.map(escapeCsvValue).join(",");
-    const dataRows = rows.map((row) => row.map(escapeCsvValue).join(","));
+    const headerRow = columns.map(toCsvValue).join(",");
+    const dataRows = rows.map((row) => row.map(toCsvValue).join(","));
     const csv = [headerRow, ...dataRows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `${title ?? "query_results"}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    saveFile(new Blob([csv], { type: "text/csv" }), `${title ?? "query_results"}.csv`);
   }, [columns, rows, title]);
 
   if (columns.length === 0) {
@@ -94,16 +82,17 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
-                  <TableHead
-                    className={"cursor-pointer select-none"}
-                    key={header.id}
-                    onClick={header.column.getToggleSortingHandler()}
-                  >
-                    <div className={"flex items-center gap-1"}>
+                  <TableHead key={header.id}>
+                    <Button
+                      className={"-ml-2.5"}
+                      onClick={header.column.getToggleSortingHandler()}
+                      size={"sm"}
+                      variant={"ghost"}
+                    >
                       {flexRender(header.column.columnDef.header, header.getContext())}
                       {header.column.getIsSorted() === "asc" && <ArrowUpIcon className={"size-3"} />}
                       {header.column.getIsSorted() === "desc" && <ArrowDownIcon className={"size-3"} />}
-                    </div>
+                    </Button>
                   </TableHead>
                 ))}
               </TableRow>
@@ -135,6 +124,7 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
         </span>
         <div className={"flex items-center gap-1"}>
           <Button
+            aria-label={"Previous Page"}
             disabled={!table.getCanPreviousPage()}
             onClick={() => table.previousPage()}
             size={"icon-sm"}
@@ -143,9 +133,10 @@ export function WidgetDataTable({ columns, rows, title }: WidgetDataTableProps) 
             <ChevronLeftIcon />
           </Button>
           <span className={"px-2 text-xs text-muted-foreground"}>
-            {table.store.state.pagination.pageIndex + 1} / {table.getPageCount()}
+            {table.store.state.pagination.pageIndex + 1} / {Math.max(table.getPageCount(), 1)}
           </span>
           <Button
+            aria-label={"Next Page"}
             disabled={!table.getCanNextPage()}
             onClick={() => table.nextPage()}
             size={"icon-sm"}
