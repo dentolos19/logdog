@@ -30,6 +30,7 @@ from parsers.binary import (
 from parsers.contracts import (
     BINARY_PARSER_KEY,
     ClassificationResult,
+    ColumnDefinition,
     ParserPipelineResult,
     TableDefinition,
     build_ddl,
@@ -58,6 +59,8 @@ PARSE_JOB_EXECUTOR = ThreadPoolExecutor(
 MAX_STORED_PROCESS_RECORDS_PER_TABLE = int(
     os.environ.get("LOGDOG_MAX_STORED_PROCESS_RECORDS_PER_TABLE", "1000")
 )
+# D1 stores rows of up to 2 MB, and the result shares its row with the classification.
+MAX_PROCESS_RESULT_LENGTH = 1_500_000
 MAX_ARCHIVE_DEPTH = int(os.environ.get("LOGDOG_MAX_ARCHIVE_DEPTH", "2"))
 MAX_ARCHIVE_MEMBERS = int(os.environ.get("LOGDOG_MAX_ARCHIVE_MEMBERS", "100"))
 MAX_ARCHIVE_MEMBER_SIZE = int(
@@ -179,8 +182,6 @@ def run_parse_job(
     db = connect()
     process_id = str(process_id)
     try:
-        register_pipelines()
-
         # Claim the queued process, so it runs once even if it is enqueued twice.
         claimed = db.execute(
             f"""UPDATE log_processes SET status='processing', error=NULL, updated_at={NOW}
@@ -228,18 +229,35 @@ def run_parse_job(
             )
             return
 
-        safe_result = _make_json_safe_pipeline_result(pipeline_result)
         _persist_artifacts(
             db=db,
             group_id=group_id,
             result=pipeline_result,
             process_id=process_id,
-            process_result=json.dumps(safe_result, ensure_ascii=True, default=str),
+            process_result=_serialize_process_result(pipeline_result),
         )
         logger.info("run_parse_job: process=%s completed", process_id)
-    except Exception as error:
-        logger.exception("run_parse_job: unhandled error for process %s", process_id)
+    except ValueError as error:
+        # The parsers explain what is wrong with a file, such as an archive that is too large.
+        logger.exception("run_parse_job: rejected file for process %s", process_id)
         _fail(db, process_id, str(error))
+    except Exception:
+        logger.exception("run_parse_job: unhandled error for process %s", process_id)
+        _fail(db, process_id, "Parsing failed because of a server error. Try again.")
+
+
+def fail_interrupted_processes(before: datetime) -> int:
+    """Fail the processes a stopped server left behind, so they no longer look active. Returns their number."""
+    return (
+        connect()
+        .execute(
+            f"""UPDATE log_processes SET status='failed', updated_at={NOW},
+            error='The server restarted while this file was being parsed. Try again.'
+            WHERE status IN ('queued','processing') AND created_at < ?""",
+            (before,),
+        )
+        .rowcount
+    )
 
 
 # ── File input resolution ────────────────────────────────────────────────
@@ -708,16 +726,8 @@ def _make_json_safe_pipeline_result(result: ParserPipelineResult) -> dict[str, A
     failures when storing ``process.result``.
     """
     data = result.model_dump()
-    for table_name, records in data.get("records", {}).items():
-        original_count = len(records)
-        if original_count > MAX_STORED_PROCESS_RECORDS_PER_TABLE:
-            data.setdefault("diagnostics", {}).setdefault("truncated_records", {})[
-                table_name
-            ] = {
-                "stored": MAX_STORED_PROCESS_RECORDS_PER_TABLE,
-                "total": original_count,
-            }
-            del records[MAX_STORED_PROCESS_RECORDS_PER_TABLE:]
+    _limit_records(data, MAX_STORED_PROCESS_RECORDS_PER_TABLE)
+    for records in data["records"].values():
         for record in records:
             for key, value in list(record.items()):
                 if isinstance(value, bytes):
@@ -730,17 +740,46 @@ def _make_json_safe_pipeline_result(result: ParserPipelineResult) -> dict[str, A
     return data
 
 
+def _limit_records(data: dict[str, Any], limit: int) -> None:
+    """Keep the first `limit` records of each table and note how many there were."""
+    truncated = data["diagnostics"].setdefault("truncated_records", {})
+    for table_name, records in data["records"].items():
+        if len(records) > limit:
+            total = truncated.get(table_name, {}).get("total", len(records))
+            truncated[table_name] = {"stored": limit, "total": total}
+            del records[limit:]
+
+
+def _serialize_process_result(result: ParserPipelineResult) -> str:
+    """The result as JSON, with fewer sample records when they are too large to store."""
+    data = _make_json_safe_pipeline_result(result)
+    limit = MAX_STORED_PROCESS_RECORDS_PER_TABLE
+    while True:
+        text = json.dumps(data, ensure_ascii=True, default=str)
+        if len(text) <= MAX_PROCESS_RESULT_LENGTH or limit == 0:
+            return text
+        limit //= 2
+        _limit_records(data, limit)
+
+
 def _distinct_columns(
     definition: TableDefinition, rows: list[dict[str, Any]]
 ) -> tuple[TableDefinition, list[dict[str, Any]]]:
     """Rename columns that differ only in case, such as `timestamp` and `Timestamp`.
 
     SQLite matches column names case-insensitively, so they would collide in one table. The megabase adds an `id`
-    key column, so other spellings of `id` are renamed too.
+    key column, so other spellings of `id` are renamed too, as is a log's own `id` when its values repeat.
     """
     seen = {"id"}
     renames: dict[str, str] = {}
     columns = []
+    ids = [str(row["id"]).strip() for row in rows if row.get("id") is not None]
+    if len(set(ids)) < len(ids):
+        renames["id"] = "id_2"
+        seen.add("id_2")
+        columns.append(
+            ColumnDefinition(name="id_2", description="Identifier from the log.")
+        )
     for column in definition.columns:
         if column.name == "id":
             columns.append(column)
@@ -869,12 +908,12 @@ def _parse_and_merge(
             )
         except Exception as error:
             logger.exception("Binary file parser failed")
-            merged_warnings.append(f"Binary file parser failed: {error}")
+            merged_warnings.append("Binary file parser failed.")
             merged_diagnostics["fallbacks"].append(
                 {
                     "from_parser": BINARY_PARSER_KEY,
                     "to_parser": "(none)",
-                    "reason": str(error),
+                    "reason": type(error).__name__,
                 }
             )
 
@@ -900,7 +939,7 @@ def _parse_and_merge(
                     "Universal AI parser failed for %s", text_input.filename
                 )
                 merged_warnings.append(
-                    f"Universal AI parser failed for {text_input.filename}: {error}"
+                    f"Universal AI parser failed for {text_input.filename}."
                 )
 
             ai_has_rows = ai_result is not None and any(ai_result.records.values())
@@ -924,7 +963,7 @@ def _parse_and_merge(
                     if ai_result is not None
                     else "(none)",
                     "to_parser": "raw_ingest",
-                    "reason": str(ai_error)
+                    "reason": type(ai_error).__name__
                     if ai_error is not None
                     else fallback_reason,
                 }
@@ -939,12 +978,12 @@ def _parse_and_merge(
                     source_filename=text_input.filename,
                     fallback=True,
                 )
-            except Exception as fallback_error:
+            except Exception:
                 logger.exception(
                     "Raw ingest fallback also failed for %s", text_input.filename
                 )
                 merged_warnings.append(
-                    f"Raw ingest fallback also failed for {text_input.filename}: {fallback_error}"
+                    f"Raw ingest fallback also failed for {text_input.filename}."
                 )
 
     # ── Conservative confidence aggregation ──────────────────────────

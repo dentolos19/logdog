@@ -20,7 +20,10 @@ logger = logging.getLogger(__name__)
 
 # Regex patterns for structural analysis
 _TIMESTAMP_CANDIDATE_RE = re.compile(r"\d{4}[-/]\d{2}[-/]\d{2}[T ]\d{2}:\d{2}")
-_KEY_VALUE_RE = re.compile(r"\b[a-zA-Z_][a-zA-Z0-9_.]*=(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)")
+# The key length is bounded so a long run of word characters is not rescanned from each of its characters.
+_KEY_VALUE_RE = re.compile(
+    r"\b[a-zA-Z_][a-zA-Z0-9_.]{0,63}=(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)"
+)
 _LOG_LEVEL_RE = re.compile(
     r"\b(?:TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|CRITICAL|NOTICE)\b",
     re.IGNORECASE,
@@ -50,7 +53,7 @@ def _is_json_line(line: str) -> bool:
     try:
         parsed = json.loads(stripped)
         return isinstance(parsed, (dict, list))
-    except (json.JSONDecodeError, ValueError):
+    except (ValueError, RecursionError):
         pass
     return False
 

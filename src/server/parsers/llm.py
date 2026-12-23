@@ -12,6 +12,9 @@ logger = logging.getLogger(__name__)
 # Prompt version for tracking changes in extraction prompts
 PROMPT_VERSION = "2.0.0"
 
+# The characters of input records an extraction prompt holds.
+MAX_RECORDS_LENGTH = 10_000
+
 
 class LlmEngine:
     """AI engine for format-agnostic log schema discovery and extraction."""
@@ -233,7 +236,7 @@ class LlmEngine:
         )
 
         records_json = json.dumps(records, indent=2, default=str, ensure_ascii=False)[
-            :10000
+            :MAX_RECORDS_LENGTH
         ]
 
         prompt = (

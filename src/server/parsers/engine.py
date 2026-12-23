@@ -4,11 +4,13 @@ import csv
 import io
 import json
 import logging
+import os
 import re
 
 # ElementTree never resolves external entities, and Python 3.13 bundles an expat that limits entity expansion.
 # nosemgrep: python.lang.security.use-defused-xml.use-defused-xml
 import xml.etree.ElementTree as ET
+from collections.abc import Iterable, Iterator
 from typing import Any, ClassVar
 
 from parsers.binary import (
@@ -36,6 +38,7 @@ from parsers.contracts import (
     make_megabase_table_name,
 )
 from parsers.extra_grouping import group_rows_by_extra
+from parsers.llm import MAX_RECORDS_LENGTH
 from parsers.normalization import (
     coerce_scalar,
     infer_log_level,
@@ -51,6 +54,15 @@ logger = logging.getLogger(__name__)
 
 # Prompt version for AI parser diagnostics
 AI_PARSER_PROMPT_VERSION = "2.0.0"
+
+# The AI calls one parse job may make to extract rows. Records beyond them are read without the AI.
+MAX_AI_BATCHES = int(os.environ.get("LOGDOG_MAX_AI_BATCHES", "100"))
+AI_BATCH_RECORDS = 20
+# A model that keeps failing is not asked again, so an outage does not hold a worker for hours.
+MAX_AI_FAILURES = 3
+
+# Nested JSON objects deeper than this stay inside their parent's column.
+MAX_JSON_DEPTH = 8
 
 # ── Generic record normalization (CSV-aware) ───────────────────────────
 
@@ -76,21 +88,19 @@ def _looks_like_json_lines(lines: list[str]) -> bool:
     """
     if not lines:
         return False
-    non_empty = [ln for ln in lines if ln.strip()]
-    if not non_empty:
+    sample = [ln for ln in lines if ln.strip()][:100]
+    if not sample:
         return False
     json_count = 0
-    for ln in non_empty[:100]:
+    for ln in sample:
         stripped = ln.strip()
         if stripped.startswith(("{", "[")):
             try:
-                import json
-
                 json.loads(stripped)
                 json_count += 1
-            except (json.JSONDecodeError, ValueError):
+            except (ValueError, RecursionError):
                 pass
-    return json_count / len(non_empty) > 0.5
+    return json_count / len(sample) > 0.5
 
 
 def _split_blank_line_groups(content: str) -> list[dict[str, Any]]:
@@ -236,7 +246,7 @@ def _normalize_json_records(content: str, filename: str) -> list[dict[str, Any]]
 
     try:
         data = json.loads(stripped, strict=False)
-    except (json.JSONDecodeError, ValueError):
+    except (ValueError, RecursionError):
         return None
 
     if isinstance(data, dict):
@@ -322,8 +332,8 @@ def normalize_records(
                 "source": filename,
                 "record_index": idx,
             }
-            for k, v in row.items():
-                key = k.strip() if k else f"field_{idx}"
+            for position, (k, v) in enumerate(row.items()):
+                key = k.strip() if k else f"field_{position}"
                 record[key] = v
             record["raw"] = _reconstruct_csv_row(dialect, row)
             msg = (
@@ -668,13 +678,13 @@ def _try_json_parse(text: str) -> dict[str, Any] | None:
         return None
     try:
         data = json.loads(t, strict=False)
-    except (json.JSONDecodeError, ValueError):
+    except (ValueError, RecursionError):
         # Try finding JSON inside the text
         try:
             start = t.index("{")
             end = t.rindex("}") + 1
             data = json.loads(t[start:end], strict=False)
-        except (ValueError, json.JSONDecodeError):
+        except (ValueError, RecursionError):
             return None
     if isinstance(data, dict):
         return _flatten_json_object(data, prefix="")
@@ -697,53 +707,47 @@ def _collect_columns(row: dict[str, Any], columns: dict[str, set[Any]]) -> None:
                 columns[key].add(value)
 
 
+def _column_names(keys: Iterable[str]) -> dict[str, str]:
+    """Map each row key to its column name, such as `Tool ID` to `Tool_ID`."""
+    seen = set(BASELINE_COLUMN_NAMES)
+    return {
+        key: key
+        if key in BASELINE_COLUMN_NAMES
+        else unique_identifier(sanitize_identifier(key), seen)
+        for key in keys
+    }
+
+
 def _build_columns(columns: dict[str, set[Any]]) -> list[ColumnDefinition]:
     """Build column definitions from collected data."""
-    result = []
-    seen_names: set[str] = set()
-
-    for col in BASELINE_COLUMNS:
-        safe_name = unique_identifier(sanitize_identifier(col.name), seen_names)
-        result.append(
-            ColumnDefinition(
-                name=safe_name,
-                sql_type=col.sql_type,
-                description=col.description,
-                nullable=col.nullable,
-                primary_key=col.primary_key,
-            )
-        )
-
-    for col_name, values in columns.items():
-        if col_name in BASELINE_COLUMN_NAMES:
-            continue
-        safe_name = unique_identifier(sanitize_identifier(col_name), seen_names)
-        sql_type = infer_sql_type(list(values))
-        result.append(
-            ColumnDefinition(
-                name=safe_name,
-                sql_type=sql_type,
-                nullable=True,
-            )
-        )
-
-    return result
+    return [column.model_copy() for column in BASELINE_COLUMNS] + [
+        ColumnDefinition(name=name, sql_type=infer_sql_type(list(columns[key])))
+        for key, name in _column_names(columns).items()
+        if key not in BASELINE_COLUMN_NAMES
+    ]
 
 
 # ── Embedded content enrichment (cross-format) ──────────────────────────
 
 
-def _flatten_json_object(obj: dict[str, Any], prefix: str = "") -> dict[str, Any]:
-    """Flatten a JSON object, storing complex types as JSON strings."""
+def _flatten_json_object(
+    obj: dict[str, Any], prefix: str = "", depth: int = 1
+) -> dict[str, Any]:
+    """Flatten a JSON object, storing complex types as JSON strings.
+
+    Every level repeats the text of the levels below it, so deeper objects stay inside their parent's string.
+    """
     result: dict[str, Any] = {}
     for key, value in obj.items():
         safe_key = sanitize_identifier(f"{prefix}_{key}" if prefix else key)
         if isinstance(value, (str, int, float, bool)) or value is None:
             result[safe_key] = value
         elif isinstance(value, dict):
-            nested = _flatten_json_object(value, prefix=safe_key)
             result[safe_key] = json.dumps(value, ensure_ascii=True)
-            result.update(nested)
+            if depth < MAX_JSON_DEPTH:
+                result.update(
+                    _flatten_json_object(value, prefix=safe_key, depth=depth + 1)
+                )
         elif isinstance(value, list):
             result[safe_key] = json.dumps(value, ensure_ascii=True)
         else:
@@ -828,12 +832,12 @@ def _parse_embedded_json(cell: str) -> dict[str, Any] | None:
         return None
     try:
         data = json.loads(cell, strict=False)
-    except (json.JSONDecodeError, ValueError):
+    except (ValueError, RecursionError):
         try:
             start = cell.index("{")
             end = cell.rindex("}") + 1
             data = json.loads(cell[start:end], strict=False)
-        except (ValueError, json.JSONDecodeError):
+        except (ValueError, RecursionError):
             return None
     if isinstance(data, dict):
         return _flatten_json_object(data, prefix="")
@@ -936,7 +940,8 @@ def _parse_lambda_lifecycle(cell: str) -> dict[str, Any] | None:
     return None
 
 
-LOGFMT_RE = re.compile(r'(\w[\w.\-]*)=(?:"([^"]*)"|(\S+))')
+# The key length is bounded so a long run of word characters is not rescanned from each of its characters.
+LOGFMT_RE = re.compile(r'(\w[\w.\-]{0,63})=(?:"([^"]*)"|(\S+))')
 
 
 def _parse_logfmt_cell(cell: str) -> dict[str, Any] | None:
@@ -953,17 +958,11 @@ def _parse_logfmt_cell(cell: str) -> dict[str, Any] | None:
     tokens = cell.replace("=", " ").split()
     if not tokens:
         return None
-    pair_count = 0
-    for pair in re.findall(r'(\w[\w.\-]*)=(?:"[^"]*"|\S+)', cell):
-        # A valid pair has a key (word chars) and a non-empty value
-        key, _, val = pair.partition("=")
-        if key and val:
-            pair_count += 1
-    coverage = pair_count / max(len(tokens), 1)
-    if coverage < 0.4:
+    pairs = LOGFMT_RE.findall(cell)
+    pair_count = sum(1 for _, quoted, unquoted in pairs if quoted or unquoted)
+    if pair_count / len(tokens) < 0.4:
         return None
 
-    pairs = LOGFMT_RE.findall(cell)
     if len(pairs) < 2:
         return None
     fields: dict[str, Any] = {}
@@ -1071,6 +1070,8 @@ def _merge_enriched_fields(
 # ── Sparsity control ────────────────────────────────────────────────
 
 SPARSITY_THRESHOLD = 0.6  # columns with >60% null are demoted to attributes
+# D1 allows 100 columns; the last one is left for a renamed `id` column.
+MAX_TABLE_COLUMNS = 99
 
 COMMON_COLUMNS = frozenset(
     {
@@ -1128,7 +1129,7 @@ def _promote_common_fields_from_extra(row: dict[str, Any]) -> None:
     if isinstance(extra_raw, str):
         try:
             extra_dict = json.loads(extra_raw)
-        except (json.JSONDecodeError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             return
     elif isinstance(extra_raw, dict):
         extra_dict = extra_raw
@@ -1161,7 +1162,8 @@ def _apply_sparsity_control(rows: list[dict[str, Any]]) -> list[ColumnDefinition
 
     Examines all rows and computes null density per column.  Columns with
     density > *SPARSITY_THRESHOLD* (and not in *COMMON_COLUMNS* or baseline)
-    are moved into the ``extra`` dict of each row.
+    are moved into the ``extra`` dict of each row, as are columns beyond
+    *MAX_TABLE_COLUMNS*.
 
     Returns the final list of *ColumnDefinition* (includes ``extra``).
     """
@@ -1172,46 +1174,57 @@ def _apply_sparsity_control(rows: list[dict[str, Any]]) -> list[ColumnDefinition
     for row in rows:
         _promote_common_fields_from_extra(row)
 
-    # Compute null density
-    total = len(rows)
-    densities: dict[str, float] = {}
-    for key in set().union(*(r.keys() for r in rows)):
-        null_count = sum(1 for r in rows if r.get(key) is None or r.get(key) == "")
-        densities[key] = null_count / total
+    # Count the filled values of each column in one pass, since a file can produce a new key in every row
+    filled: dict[str, int] = {}
+    for row in rows:
+        for key, value in row.items():
+            filled[key] = filled.get(key, 0) + (value is not None and value != "")
 
-    # Baseline columns are always kept
-    baseline_names = BASELINE_COLUMN_NAMES | COMMON_COLUMNS
+    # Common columns are always kept, and the fullest columns take the places that remain
+    common = [key for key in filled if key in COMMON_COLUMNS]
+    candidates = [
+        key
+        for key, count in filled.items()
+        if key not in BASELINE_COLUMN_NAMES | COMMON_COLUMNS
+        and 1 - count / len(rows) <= SPARSITY_THRESHOLD
+    ]
+    candidates.sort(key=lambda key: -filled[key])
+    available = MAX_TABLE_COLUMNS - len(BASELINE_COLUMN_NAMES) - len(common)
+    kept_names = {*BASELINE_COLUMN_NAMES, *common, *candidates[:available]}
 
     # Collect kept and demoted columns
     kept_cols: dict[str, set[Any]] = {}
     for row in rows:
         demoted: dict[str, Any] = {}
         for key, value in list(row.items()):
-            if key in baseline_names:
+            if key in kept_names:
                 _add_to_collect(value, kept_cols, key)
-            elif densities.get(key, 0) > SPARSITY_THRESHOLD:
+            else:
                 demoted[key] = value
                 del row[key]
-            else:
-                _add_to_collect(value, kept_cols, key)
         if demoted:
-            existing_extra = row.get("extra")
-            if existing_extra and isinstance(existing_extra, str):
+            existing = row.get("extra")
+            if isinstance(existing, str):
                 try:
-                    existing = json.loads(existing_extra)
-                except (json.JSONDecodeError, TypeError):
-                    existing = {}
-            elif existing_extra and isinstance(existing_extra, dict):
-                existing = existing_extra
-            else:
-                existing = {}
-            existing.update(demoted)
+                    existing = json.loads(existing)
+                except ValueError:
+                    pass
+            if existing and not isinstance(existing, dict):
+                existing = {"extra": existing}
             row["extra"] = json.dumps(
-                existing, ensure_ascii=True, default=str, sort_keys=True
+                {**(existing or {}), **demoted},
+                ensure_ascii=True,
+                default=str,
+                sort_keys=True,
             )
 
-    # Build column definitions
+    # Build column definitions, and give every row the columns' names
     columns = _build_columns(kept_cols)
+    names = _column_names([*BASELINE_COLUMN_NAMES, *kept_cols])
+    for row in rows:
+        values = {names[key]: value for key, value in row.items() if key in names}
+        row.clear()
+        row.update(values)
 
     # Ensure extra column exists (baseline already provides it, but be safe)
     col_names = {c.name for c in columns}
@@ -1439,6 +1452,26 @@ def _compute_raw_fallback_confidence(rows: list[dict[str, Any]]) -> float:
     return _clamp_confidence(confidence)
 
 
+def _ai_batches(
+    records: list[dict[str, Any]],
+) -> Iterator[list[dict[str, Any]]]:
+    """Group records into batches that fit the extraction prompt, which cuts off longer ones."""
+    batch: list[dict[str, Any]] = []
+    size = 0
+    for record in records:
+        length = len(json.dumps(record, indent=2, default=str, ensure_ascii=False))
+        if batch and (
+            len(batch) == AI_BATCH_RECORDS or size + length > MAX_RECORDS_LENGTH
+        ):
+            yield batch
+            batch, size = [], 0
+        batch.append(record)
+        # `indent` adds two spaces to every line once the record is inside a list.
+        size += length + 2 * (len(record) + 2) + 2
+    if batch:
+        yield batch
+
+
 # ── AI / Universal Parser ──────────────────────────────────────────────
 
 
@@ -1553,16 +1586,22 @@ class UniversalAIParser(ParserPipeline):
         llm_confidences: list[float] = []
 
         if columns_plan:
-            # Group records into batches for AI extraction
-            BATCH_SIZE = 20
-            for batch_start in range(0, len(all_records), BATCH_SIZE):
-                batch_records = all_records[batch_start : batch_start + BATCH_SIZE]
+            # Every file of an archive gets an equal share of the job's AI calls.
+            batch_limit = max(
+                1, MAX_AI_BATCHES // max(1, len(classification.file_classifications))
+            )
+            failures = 0
+            for batch_records in _ai_batches(all_records):
                 batch_count += 1
+                if failures == MAX_AI_FAILURES:
+                    batch_limit = min(batch_limit, batch_count - 1)
                 try:
-                    batch = llm.extract_rows_from_records(
-                        batch_records,
-                        columns_plan,
-                        filename=filename,
+                    batch = (
+                        llm.extract_rows_from_records(
+                            batch_records, columns_plan, filename=filename
+                        )
+                        if batch_count <= batch_limit
+                        else None
                     )
                 except Exception as e:
                     logger.exception("engine operation failed")
@@ -1571,13 +1610,16 @@ class UniversalAIParser(ParserPipeline):
                     )
                     batch = None
 
-                if batch and batch.rows:
+                # The AI must answer with one row per record, or some records would be lost.
+                if batch and len(batch.rows) == len(batch_records):
+                    failures = 0
                     successful_batch_count += 1
                     llm_confidences.append(batch.confidence)
-                    for row_data in batch.rows:
+                    for source_record, row_data in zip(batch_records, batch.rows):
                         if isinstance(row_data, dict):
-                            row_data.setdefault("source", filename)
-                            row_data.setdefault("raw", "")
+                            row_data.setdefault("source", source_record["source"])
+                            if not row_data.get("raw"):
+                                row_data["raw"] = source_record.get("raw", "")[:2000]
                             row_data.setdefault("message", "")
                             # Embed enriched fields from the input record
                             rec_idx = row_data.get("record_index")
@@ -1597,6 +1639,7 @@ class UniversalAIParser(ParserPipeline):
                             all_rows.append(row_data)
                             rows_from_ai += 1
                 else:
+                    failures += 1
                     failed_batch_count += 1
                     # Fall back: use the normalized records directly
                     repair_count += 1
@@ -1622,6 +1665,11 @@ class UniversalAIParser(ParserPipeline):
                         _enrich_row_fields(row_data)
                         all_rows.append(row_data)
                         rows_from_fallback += 1
+            if batch_count > batch_limit:
+                warnings.append(
+                    f"The AI read the first {batch_limit} of {batch_count} batches in {filename}. "
+                    "The rest were read without it."
+                )
         else:
             # No AI schema — use normalized records directly
             failed_batch_count = 1
@@ -1744,23 +1792,18 @@ class RawIngestFallbackParser(ParserPipeline):
     ) -> ParserPipelineResult:
         table_name = make_megabase_table_name()
         all_rows: list[dict[str, Any]] = []
-        all_columns: dict[str, set[Any]] = {}
 
         for file_input in file_inputs:
-            lines = [line for line in file_input.content.splitlines() if line.strip()]
-            if not lines:
-                continue
-
-            sep_lines = self._split_by_separator(lines, file_input.filename)
-            for entry in sep_lines:
-                raw = entry["raw"]
+            for line_number, raw in enumerate(file_input.content.splitlines(), 1):
+                if not raw.strip():
+                    continue
                 level = infer_log_level(raw)
                 row: dict[str, Any] = {
                     "source": file_input.filename,
                     "raw": raw[:2000],
                     "message": raw[:500],
-                    "timestamp": entry.get("timestamp", ""),
-                    "source_line": entry.get("start_line", 0),
+                    "timestamp": "",
+                    "source_line": line_number,
                 }
                 if level is not None:
                     row["log_level"] = level
@@ -1784,9 +1827,6 @@ class RawIngestFallbackParser(ParserPipeline):
                     ) or ts_match.group(1)
 
                 all_rows.append(row)
-                _collect_columns(row, all_columns)
-
-        columns = _build_columns(all_columns)
 
         if not all_rows:
             return ParserPipelineResult(
@@ -1811,6 +1851,7 @@ class RawIngestFallbackParser(ParserPipeline):
             )
             > 0
         )
+        columns = _apply_sparsity_control(all_rows)
 
         table_def = TableDefinition(
             table_name=table_name,
@@ -1845,44 +1886,6 @@ class RawIngestFallbackParser(ParserPipeline):
             detected_format="raw",
         )
 
-    @staticmethod
-    def _split_by_separator(
-        lines: list[str],
-        filename: str,
-    ) -> list[dict[str, Any]]:
-        """Group consecutive lines by blank-line separators."""
-        entries: list[dict[str, Any]] = []
-        current_lines: list[str] = []
-        line_offset = 0
-
-        for idx, line in enumerate(lines):
-            if not line.strip():
-                if current_lines:
-                    entries.append(
-                        {
-                            "raw": "\n".join(current_lines),
-                            "start_line": line_offset + 1,
-                            "end_line": line_offset + len(current_lines),
-                            "source": filename,
-                        }
-                    )
-                    current_lines = []
-                line_offset = idx + 1
-            else:
-                current_lines.append(line)
-
-        if current_lines:
-            entries.append(
-                {
-                    "raw": "\n".join(current_lines),
-                    "start_line": line_offset + 1,
-                    "end_line": line_offset + len(current_lines),
-                    "source": filename,
-                }
-            )
-
-        return entries
-
 
 # ── Binary File Parser ──────────────────────────────────────────────────
 
@@ -1900,8 +1903,9 @@ class BinaryFileParser(ParserPipeline):
 
     parser_key = BINARY_PARSER_KEY
 
-    # Max bytes to store in raw_binary_overflow per row
-    MAX_BINARY_OVERFLOW_BYTES = 10 * 1024 * 1024  # 10 MB
+    # D1 stores rows of up to 2 MB, and the bytes are stored as hex. The complete file stays in object storage.
+    MAX_BINARY_OVERFLOW_BYTES = 256 * 1024
+    MAX_EXTRACTED_TEXT_LENGTH = 500_000
 
     # Binary metadata columns (fixed schema)
     BINARY_COLUMNS: ClassVar[list[ColumnDefinition]] = [
@@ -1990,6 +1994,12 @@ class BinaryFileParser(ParserPipeline):
             strings = extract_printable_strings(raw_bytes)
             truncated = len(raw_bytes) > self.MAX_BINARY_OVERFLOW_BYTES
             overflow_bytes = raw_bytes[: self.MAX_BINARY_OVERFLOW_BYTES]
+            extracted_text = "\n".join(strings)
+            if truncated or len(extracted_text) > self.MAX_EXTRACTED_TEXT_LENGTH:
+                warnings.append(
+                    f"'{file_input.filename}' is too large to store in full. "
+                    "The table holds its first bytes and text."
+                )
 
             row: dict[str, Any] = {
                 "source": file_input.filename,
@@ -2000,7 +2010,8 @@ class BinaryFileParser(ParserPipeline):
                 "magic_hex": magic_hex,
                 "magic_label": magic_label,
                 "preview_hex": preview_hex(raw_bytes),
-                "extracted_text": "\n".join(strings) if strings else None,
+                "extracted_text": extracted_text[: self.MAX_EXTRACTED_TEXT_LENGTH]
+                or None,
                 "extracted_string_count": len(strings),
                 "raw_binary_overflow": overflow_bytes,
                 "raw_binary_truncated": truncated,

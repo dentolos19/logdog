@@ -32,6 +32,8 @@ Logdog turns raw log files into structured, queryable tables without format-spec
 
 Uploads are checked as a batch before any file is saved. Archives and workbook contents share limits for member size, member count, total expanded bytes, and nesting depth. If a limit is exceeded or an archive member is malformed, processing fails instead of silently omitting or truncating data. The `LOGDOG_MAX_ARCHIVE_MEMBER_SIZE`, `LOGDOG_MAX_ARCHIVE_MEMBERS`, `LOGDOG_MAX_ARCHIVE_TOTAL_SIZE`, and `LOGDOG_MAX_ARCHIVE_DEPTH` environment variables control these limits. `LOGDOG_MAX_XLSX_ROWS_PER_SHEET` and `LOGDOG_MAX_XLSX_CELLS_PER_SHEET` also limit workbook rows and cells.
 
+`LOGDOG_MAX_AI_BATCHES` limits the AI calls that extract rows for one file or archive, 100 by default at up to 20 records each. Records beyond the limit are parsed without the AI, and the process lists a warning. A table holds up to 100 columns, so further fields go to its `extra` column, and tables from binary files hold only the first 256 KB and 500,000 characters of text; the original file stays complete.
+
 ### Data Exploration
 
 - The Data tab lists the parsed tables of a log group, with per-table data views and AI-generated table summaries.

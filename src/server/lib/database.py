@@ -28,6 +28,8 @@ NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z")
 # D1 limits a statement to 100 KB, so bulk rows travel as JSON arrays below that size.
 JSON_CHUNK_BYTES = 90_000
+# D1 stores rows and values of up to 2 MB.
+MAX_ROW_BYTES = 1_900_000
 
 
 def timestamp(value: datetime) -> str:
@@ -106,6 +108,8 @@ def json_chunks(rows: Sequence[Any]) -> Iterator[str]:
         text = json.dumps(
             finite(row), allow_nan=False, separators=(",", ":"), default=_json
         )
+        if len(text) > MAX_ROW_BYTES:
+            raise ValueError("A record is larger than the 1.9 MB a table row can hold.")
         if chunk and size + len(text) > JSON_CHUNK_BYTES:
             yield "[" + ",".join(chunk) + "]"
             chunk, size = [], 0

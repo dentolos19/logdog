@@ -98,7 +98,7 @@ def parse_extra_value(value: Any) -> Any:
             return None
         try:
             return json.loads(stripped)
-        except (json.JSONDecodeError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             # Treat unknown string as a leaf value
             return stripped
     return value
