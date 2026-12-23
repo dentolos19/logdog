@@ -322,13 +322,17 @@ def prepare_query(
 
     statement = statements[0].stmt
     validator = _QueryValidator(allowed_tables, schema, dialect == "postgresql")
-    validator(statement)
+    try:
+        validator(statement)
+        text = RawStream()(statement)
+    except RecursionError as error:
+        raise QueryValidationError("SQL query is nested too deeply.") from error
     if not validator.has_table:
         raise QueryValidationError(
             "Query must reference at least one table in this log group."
         )
 
-    return f"SELECT * FROM ({RawStream()(statement)}) AS logdog_result LIMIT {limit}"
+    return f"SELECT * FROM ({text}) AS logdog_result LIMIT {limit}"
 
 
 _READ_ONLY_ACTIONS = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION}

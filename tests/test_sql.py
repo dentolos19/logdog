@@ -36,6 +36,11 @@ class QueryValidationTests(unittest.TestCase):
             with self.subTest(query=query), self.assertRaises(QueryValidationError):
                 self.prepare(query)
 
+    def test_rejects_deep_nesting_with_a_clear_message(self):
+        query = f"SELECT {'+'.join(['1'] * 8000)} FROM owned"
+        with self.assertRaisesRegex(QueryValidationError, "nested too deeply"):
+            self.prepare(query)
+
     def test_rejects_text_sqlite_would_run(self):
         """PostgreSQL reads the brackets as a subscript; SQLite would close them early and run the rest."""
         queries = [

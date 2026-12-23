@@ -5,6 +5,7 @@ import json
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
+from functools import cache
 
 import bcrypt
 import jwt
@@ -72,6 +73,11 @@ def hash_password(password: str):
         raise ValueError(f"Password must be at most {MAX_BCRYPT_PASSWORD_BYTES} bytes.")
 
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+@cache
+def _unknown_user_password() -> str:
+    return hash_password(str(uuid.uuid4()))
 
 
 def verify_password(plain_password: str, hashed_password: str):
@@ -293,7 +299,9 @@ def register(payload: RegisterRequest, database: Database = Depends(get_database
 def login(payload: LoginRequest, database: Database = Depends(get_database)):
     normalized_email = _normalize_email(payload.email)
     user = _find_user(database, "email", normalized_email)
-    if user is None or not verify_password(payload.password, user.password):
+    # An unknown address takes as long as a wrong password, so the timing does not show who has an account.
+    password = user.password if user is not None else _unknown_user_password()
+    if not verify_password(payload.password, password) or user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials."
         )

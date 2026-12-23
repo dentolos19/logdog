@@ -32,6 +32,16 @@ test("allows the Web Analytics script", () => {
   expect(baseline["content-security-policy"]).not.toMatch(/(script|default|connect)-src/);
 });
 
+// The AI reads log contents, and a Mermaid diagram it writes can name an image on another site.
+test("loads images, fonts, and styles only from the app", () => {
+  const policy = baseline["content-security-policy"];
+  for (const kind of ["img", "font", "style"]) {
+    const sources = policy.match(new RegExp(`${kind}-src ([^;]+)`))?.[1].split(" ");
+    expect(sources?.[0]).toBe("'self'");
+    expect(sources?.join(" ")).not.toMatch(/\*|https?:/);
+  }
+});
+
 test("static assets send the same headers", async () => {
   const [, block] = (await Bun.file("public/_headers").text()).split(/^\/\*\n/m);
   const headers = block
