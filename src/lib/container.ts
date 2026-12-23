@@ -2,7 +2,9 @@ import { Container, getContainer } from "@cloudflare/containers";
 import { env, WorkerEntrypoint } from "cloudflare:workers";
 
 import { type BridgeEnv, DATA_HOST, serveBindings } from "#/lib/data-bridge.server";
+import { logError } from "#/lib/http.server";
 import { decodePath, limitBody, protectRequest } from "#/lib/protection.server";
+import { sessionResponse, withSession } from "#/lib/session.server";
 
 const PORT = 3001;
 // The Worker's secrets and the settings `alchemy.run.ts` derives from the stage, passed on to the server.
@@ -43,15 +45,24 @@ export async function forward({ request }: { request: Request }) {
   url.pathname = url.pathname.replace(/^\/api/, "") || "/";
   const path = decodePath(url.pathname);
   if (path === undefined) return Response.json({ detail: "The address is not valid." }, { status: 400 });
-  const body = limitBody(request, path);
-  if (body instanceof Response) return body;
+  const limited = limitBody(request, path);
+  if (limited instanceof Response) return limited;
   const headers = new Headers(request.headers);
   // The container's server answers `Expect: 100-continue` with an interim response, which the proxy rejects.
   headers.delete("expect");
   // The containers library reads this header to pick the port, which is not the client's choice.
   headers.delete("cf-container-target-port");
-  const forwarded = new Request(url, { method: request.method, headers, body });
+  const session = withSession(request, path, headers, limited);
+  if (session instanceof Response) return session;
+  const forwarded = new Request(url, { method: request.method, headers, body: session.body });
   const rejected = await protectRequest(forwarded, path, env);
   if (rejected) return rejected;
-  return await getContainer(env.SERVER as DurableObjectNamespace<Server>, "singleton").fetch(forwarded);
+  const server = getContainer(env.SERVER as DurableObjectNamespace<Server>, "singleton");
+  // A server that cannot be reached must not keep this browser signed in.
+  const response = await server.fetch(forwarded).catch((error: unknown) => {
+    if (path !== "/auth/logout") throw error;
+    logError("sign_out_failed", error);
+    return Response.json({ detail: "The server could not be reached." }, { status: 502 });
+  });
+  return sessionResponse(request, path, response);
 }

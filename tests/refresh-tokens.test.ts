@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { $fetch, createTokenRefresher, logout } from "../src/lib/auth";
+import { $fetch, createTokenRefresher, ensureFreshSession, getSessionVersion, logout } from "../src/lib/auth";
 
 const globals = ["document", "window", "navigator", "fetch"] as const;
 const originalDescriptors = new Map(globals.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -35,18 +35,32 @@ class CookieJar {
   }
 }
 
+/** A signed-in browser. Scripts see only the markers; the tokens are in cookies they cannot read. */
 function browser(locks?: object) {
   const jar = new CookieJar();
-  jar.cookie = "logdog-access-token=old-access";
-  jar.cookie = "logdog-refresh-token=old-refresh";
+  jar.cookie = "logdog-session=old";
   Object.defineProperty(globalThis, "document", { configurable: true, value: jar });
-  Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { protocol: "https:" } } });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks } });
   return jar;
 }
 
-function successfulRefresh() {
-  return Response.json({ access_token: "new-access", refresh_token: "new-refresh", token_type: "bearer" });
+function serve(handler: (path: string) => Response | Promise<Response>) {
+  const paths: string[] = [];
+  Object.defineProperty(globalThis, "fetch", {
+    configurable: true,
+    value: (input: string) => {
+      paths.push(input);
+      return Promise.resolve(handler(input));
+    },
+  });
+  return paths;
+}
+
+/** The answer to a successful refresh, whose cookies the browser stores before the script sees it. */
+function successfulRefresh(jar: CookieJar) {
+  jar.cookie = "logdog-session=new";
+  jar.cookie = "logdog-fresh=1";
+  return Response.json({ message: "Signed in." });
 }
 
 function lockManager() {
@@ -63,157 +77,141 @@ function lockManager() {
   };
 }
 
-test("tabs serialize refresh and reuse the updated cookies", async () => {
+/** Requests that stay pending until the test answers them. */
+function deferred() {
+  const answers: Array<(response: Response) => void> = [];
+  const paths = serve(() => new Promise<Response>((resolve) => answers.push(resolve)));
+  return { answers, paths };
+}
+
+test("tabs serialize refresh and reuse the new session", async () => {
   const jar = browser(lockManager());
-  let calls = 0;
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    value: async () => {
-      calls += 1;
-      await Promise.resolve();
-      return successfulRefresh();
-    },
-  });
-  const first = createTokenRefresher();
-  const second = createTokenRefresher();
-  const results = await Promise.all([first(), second()]);
-  expect(calls).toBe(1);
-  expect(results.map((result) => result.refresh_token)).toEqual(["new-refresh", "new-refresh"]);
-  expect(jar.cookie).toContain("logdog-refresh-token=new-refresh");
+  const paths = serve(() => successfulRefresh(jar));
+  await Promise.all([createTokenRefresher()(), createTokenRefresher()()]);
+  expect(paths).toEqual(["/api/auth/refresh"]);
 });
 
-test("a transient coordinated refresh failure keeps the session cookies", async () => {
-  const jar = browser(lockManager());
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    value: async () => new Response("unavailable", { status: 500 }),
-  });
+test("a transient coordinated refresh failure keeps the session", async () => {
+  browser(lockManager());
+  serve(() => new Response("unavailable", { status: 500 }));
   await expect(createTokenRefresher()()).rejects.toThrow();
-  expect(jar.cookie).toContain("logdog-refresh-token=old-refresh");
+  expect(getSessionVersion()).toBe("old");
 });
 
-test("logout waits for rotation and revokes the latest refresh token", async () => {
+test("a rejected coordinated refresh forgets the session", async () => {
+  browser(lockManager());
+  serve(() => new Response("revoked", { status: 401 }));
+  await expect(createTokenRefresher()()).rejects.toThrow();
+  expect(getSessionVersion()).toBeNull();
+});
+
+test("logout waits for a refresh in flight and forgets the session", async () => {
   const jar = browser(lockManager());
-  let resolveRefresh = (_response: Response) => {};
-  let logoutPayload: unknown;
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    value: (input: RequestInfo | URL, init?: RequestInit) => {
-      if (input === "/api/auth/refresh") {
-        return new Promise<Response>((resolve) => {
-          resolveRefresh = resolve;
-        });
-      }
-      if (input === "/api/auth/logout") {
-        logoutPayload = JSON.parse(init?.body?.toString() ?? "{}");
-        return Promise.resolve(Response.json({ message: "Logged out." }));
-      }
-      throw new Error("Unexpected request");
-    },
-  });
+  const { answers, paths } = deferred();
   const rotating = createTokenRefresher()();
   await Promise.resolve();
   const signingOut = logout();
   await Promise.resolve();
-  expect(logoutPayload).toBeUndefined();
-  resolveRefresh(successfulRefresh());
-  await Promise.all([rotating, signingOut]);
-  expect(logoutPayload).toEqual({ refresh_token: "new-refresh" });
-  expect(jar.cookie).toBe("");
+  expect(paths).toEqual(["/api/auth/refresh"]);
+  answers[0](successfulRefresh(jar));
+  await rotating;
+  await Bun.sleep(0);
+  expect(paths).toEqual(["/api/auth/refresh", "/api/auth/logout"]);
+  answers[1](Response.json({ message: "Logged out." }));
+  await signingOut;
+  expect(getSessionVersion()).toBeNull();
+});
+
+test("a sign-out that never reaches the server keeps the session", async () => {
+  browser();
+  serve(() => Promise.reject(new TypeError("offline")));
+  await expect(logout()).rejects.toThrow("Could not reach the server");
+  expect(getSessionVersion()).toBe("old");
 });
 
 test("concurrent refreshes within one tab share a request", async () => {
-  browser();
-  let resolveRefresh = (_response: Response) => {};
-  let calls = 0;
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    value: () =>
-      new Promise<Response>((resolve) => {
-        calls += 1;
-        resolveRefresh = resolve;
-      }),
-  });
+  const jar = browser();
+  const { answers, paths } = deferred();
   const refresh = createTokenRefresher();
   const first = refresh();
   const second = refresh();
-  expect(calls).toBe(1);
-  resolveRefresh(successfulRefresh());
-  expect((await Promise.all([first, second])).map((result) => result.refresh_token)).toEqual([
-    "new-refresh",
-    "new-refresh",
-  ]);
+  expect(paths).toHaveLength(1);
+  answers[0](successfulRefresh(jar));
+  await Promise.all([first, second]);
 });
 
-test("an unauthorized request retries with the refreshed access token", async () => {
-  browser();
-  let requests = 0;
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    value: async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (input === "/api/auth/refresh") return successfulRefresh();
-      if (input === "/api/logs") {
-        requests += 1;
-        return new Headers(init?.headers).get("Authorization") === "Bearer new-access"
-          ? new Response("ok")
-          : new Response("expired", { status: 401 });
-      }
-      throw new Error("Unexpected request");
-    },
+test("an unauthorized request refreshes once and retries", async () => {
+  const jar = browser();
+  let renewed = false;
+  const paths = serve((path) => {
+    if (path === "/api/auth/refresh") {
+      renewed = true;
+      return successfulRefresh(jar);
+    }
+    return renewed ? new Response("ok") : new Response("expired", { status: 401 });
   });
   expect((await $fetch("/logs")).status).toBe(200);
-  expect(requests).toBe(2);
+  expect(paths).toEqual(["/api/logs", "/api/auth/refresh", "/api/logs"]);
+});
+
+test("an unauthorized request does not refresh a session another tab already renewed", async () => {
+  const jar = browser();
+  let requests = 0;
+  const paths = serve(() => {
+    requests += 1;
+    if (requests > 1) return new Response("ok");
+    jar.cookie = "logdog-session=new";
+    return new Response("expired", { status: 401 });
+  });
+  expect((await $fetch("/logs")).status).toBe(200);
+  expect(paths).toEqual(["/api/logs", "/api/logs"]);
+});
+
+test("a visitor's unauthorized request is not retried", async () => {
+  const jar = browser();
+  jar.cookie = "logdog-session=; max-age=0";
+  const paths = serve(() => new Response("missing", { status: 401 }));
+  expect((await $fetch("/logs")).status).toBe(401);
+  expect(paths).toEqual(["/api/logs"]);
 });
 
 test("a stale failure without Web Locks never clears a newer session", async () => {
   const jar = browser();
-  let resolveFirst = (_response: Response) => {};
-  let resolveSecond = (_response: Response) => {};
-  let calls = 0;
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    value: () =>
-      new Promise<Response>((resolve) => {
-        calls += 1;
-        if (calls === 1) resolveFirst = resolve;
-        else resolveSecond = resolve;
-      }),
-  });
-  const first = createTokenRefresher();
-  const second = createTokenRefresher();
-  const winning = first();
-  const stale = second();
-  expect(calls).toBe(2);
-  resolveFirst(successfulRefresh());
+  const { answers } = deferred();
+  const winning = createTokenRefresher()();
+  const stale = createTokenRefresher()();
+  answers[0](successfulRefresh(jar));
   await winning;
-  resolveSecond(new Response("revoked", { status: 401 }));
-  expect((await stale).refresh_token).toBe("new-refresh");
-  expect(jar.cookie).toContain("logdog-refresh-token=new-refresh");
+  answers[1](new Response("revoked", { status: 401 }));
+  await stale;
+  expect(getSessionVersion()).toBe("new");
 });
 
-test("a failed uncoordinated refresh leaves cookies for a pending winner", async () => {
+test("a failed uncoordinated refresh leaves the session for a pending winner", async () => {
   const jar = browser();
-  let resolveFirst = (_response: Response) => {};
-  let resolveSecond = (_response: Response) => {};
-  let calls = 0;
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    value: () =>
-      new Promise<Response>((resolve) => {
-        calls += 1;
-        if (calls === 1) resolveFirst = resolve;
-        else resolveSecond = resolve;
-      }),
-  });
-  const first = createTokenRefresher();
-  const second = createTokenRefresher();
-  const winning = first();
-  const failed = second();
-  expect(calls).toBe(2);
-  resolveSecond(new Response("revoked", { status: 401 }));
+  const { answers } = deferred();
+  const winning = createTokenRefresher()();
+  const failed = createTokenRefresher()();
+  answers[1](new Response("revoked", { status: 401 }));
   await expect(failed).rejects.toThrow();
-  expect(jar.cookie).toContain("logdog-refresh-token=old-refresh");
-  resolveFirst(successfulRefresh());
+  expect(getSessionVersion()).toBe("old");
+  answers[0](successfulRefresh(jar));
   await winning;
-  expect(jar.cookie).toContain("logdog-refresh-token=new-refresh");
+  expect(getSessionVersion()).toBe("new");
+});
+
+// The chat runs through a server function, which cannot retry after the access token expired.
+test("an expiring access token is renewed ahead of a chat request", async () => {
+  const jar = browser();
+  const paths = serve(() => successfulRefresh(jar));
+  await ensureFreshSession();
+  await ensureFreshSession();
+  expect(paths).toEqual(["/api/auth/refresh"]);
+});
+
+test("tokens written by an earlier release still count as a session", async () => {
+  const jar = browser();
+  jar.cookie = "logdog-session=; max-age=0";
+  jar.cookie = "logdog-refresh-token=readable";
+  expect(getSessionVersion()).toBe("readable");
 });

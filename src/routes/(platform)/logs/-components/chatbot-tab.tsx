@@ -38,6 +38,7 @@ import {
   MessageScrollerViewport,
 } from "#/components/ui/message-scroller";
 import { Spinner } from "#/components/ui/spinner";
+import { ensureFreshSession } from "#/lib/auth";
 import { generateChatSuggestions, streamLogChat } from "#/lib/chat";
 import { getLogChatMessages, replaceLogChatMessages } from "#/lib/logs";
 import { ChatMessageItem, getMessageWidgets } from "#/routes/(platform)/logs/-components/chat-message";
@@ -204,11 +205,14 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
 
   const { messages, sendMessage, setMessages, stop, isLoading, status, error } = useChat({
     threadId: `log-group-${entryId}`,
-    fetcher: ({ messages, threadId, runId }, { signal }) =>
-      streamLogChat({
+    fetcher: async ({ messages, threadId, runId }, { signal }) => {
+      // A server function cannot refresh an expired token and retry, as the API calls do.
+      await ensureFreshSession();
+      return streamLogChat({
         data: { entryId, messages: trimChatMessages(messages), threadId, runId },
         signal,
-      }),
+      });
+    },
   });
 
   useEffect(() => {
@@ -345,13 +349,16 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
 
     setIsGeneratingSuggestions(true);
 
-    void generateChatSuggestions({
-      data: {
-        entryId,
-        recentMessages: recentForSuggestions,
-        hasTables: tables.length > 0,
-      },
-    })
+    void ensureFreshSession()
+      .then(() =>
+        generateChatSuggestions({
+          data: {
+            entryId,
+            recentMessages: recentForSuggestions,
+            hasTables: tables.length > 0,
+          },
+        }),
+      )
       .then((suggestions) => {
         setAiSuggestions(
           suggestions.map((display) => ({

@@ -13,7 +13,7 @@ Logdog turns raw log files into structured, queryable tables without format-spec
 
 ### Accounts
 
-- Users register and sign in with an email address and password. Sessions use access and refresh tokens, and refresh tokens are revoked on sign-out.
+- Users register and sign in with an email address and password. Sessions use access and refresh tokens in cookies that scripts cannot read, and refresh tokens are revoked on sign-out.
 - Every log group belongs to one user, and all data access is scoped to the owner.
 
 ### Log Groups and Uploads

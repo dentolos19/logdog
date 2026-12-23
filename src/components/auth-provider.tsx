@@ -1,15 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { toast } from "sonner";
 
-import {
-  clearAuthTokens,
-  getAccessToken,
-  getMe,
-  getRefreshToken,
-  login,
-  logout,
-  refreshTokens,
-  register,
-} from "#/lib/auth";
+import { getMe, getSessionVersion, hasReadableTokens, login, logout, refreshTokens, register } from "#/lib/auth";
 
 type AuthUser = {
   id: string;
@@ -23,7 +15,8 @@ type AuthContextValue = {
   isAuthenticated: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, turnstileToken: string) => Promise<void>;
-  signOut: () => Promise<void>;
+  /** Resolves to whether the user is signed out. */
+  signOut: () => Promise<boolean>;
   refreshSession: () => Promise<AuthUser | null>;
 };
 
@@ -56,8 +49,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const restore = async () => {
-      // Without a token the answer is known, so a visitor's page does not ask the server.
-      const me = (getAccessToken() === null ? null : await fetchCurrentUser()) ?? (await refreshSession());
+      // Without a session the answer is known, so a visitor's page does not ask the server. Tokens that scripts can
+      // still read are replaced with hidden ones right away.
+      const me =
+        getSessionVersion() === null
+          ? null
+          : ((hasReadableTokens() ? null : await fetchCurrentUser()) ?? (await refreshSession()));
       if (me === null) {
         setUser(null);
       }
@@ -81,15 +78,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    const refreshToken = getRefreshToken();
     try {
       await logout();
     } catch {
-      if (getRefreshToken() === refreshToken) {
-        clearAuthTokens();
+      // Only the server can clear the hidden cookies, so an unreachable one leaves the user signed in.
+      if (getSessionVersion() !== null) {
+        toast.error("Could not sign out. Check your connection and try again.");
+        return false;
       }
     }
     setUser(null);
+    return true;
   }, []);
 
   return (

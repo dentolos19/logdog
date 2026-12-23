@@ -1,5 +1,4 @@
-const ACCESS_TOKEN_COOKIE_NAME = "logdog-access-token";
-const REFRESH_TOKEN_COOKIE_NAME = "logdog-refresh-token";
+import { FRESH_COOKIE, readCookie, REFRESH_COOKIE, SESSION_COOKIE } from "#/lib/session";
 
 type RegisterPayload = {
   email: string;
@@ -18,70 +17,28 @@ type User = {
   created_at: string;
 };
 
-type TokenResponse = {
-  access_token: string;
-  refresh_token: string;
-  token_type: string;
-};
-
 type MessageResponse = {
   message: string;
 };
 
-export type AuthTokens = {
-  accessToken: string;
-  refreshToken: string;
-};
+const cookies = () => (typeof document === "undefined" ? "" : document.cookie);
 
-function getCookieValue(name: string) {
-  if (typeof document === "undefined") {
-    return null;
+/** Whether this browser still holds tokens that scripts can read, as earlier releases wrote them. */
+export function hasReadableTokens() {
+  return readCookie(cookies(), REFRESH_COOKIE) !== null;
+}
+
+/** Changes whenever the session gets new tokens, and is `null` when nobody is signed in. */
+export function getSessionVersion() {
+  return readCookie(cookies(), SESSION_COOKIE) ?? readCookie(cookies(), REFRESH_COOKIE);
+}
+
+/** Forgets the session in this browser. The tokens themselves are cleared by signing out. */
+export function clearSession() {
+  if (typeof document === "undefined") return;
+  for (const name of [SESSION_COOKIE, FRESH_COOKIE, REFRESH_COOKIE]) {
+    document.cookie = `${name}=; path=/; max-age=0; SameSite=Strict`;
   }
-
-  const cookies = document.cookie.split(";");
-  for (const cookie of cookies) {
-    const [rawKey, ...rawValue] = cookie.trim().split("=");
-    if (rawKey === name) {
-      return decodeURIComponent(rawValue.join("="));
-    }
-  }
-
-  return null;
-}
-
-function setCookieValue(name: string, value: string, maxAgeSeconds: number) {
-  if (typeof document === "undefined") {
-    return;
-  }
-
-  const secureSegment = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=${maxAgeSeconds}; SameSite=Strict${secureSegment}`;
-}
-
-function clearCookieValue(name: string) {
-  if (typeof document === "undefined") {
-    return;
-  }
-
-  document.cookie = `${name}=; path=/; max-age=0; SameSite=Strict`;
-}
-
-export function getAccessToken() {
-  return getCookieValue(ACCESS_TOKEN_COOKIE_NAME);
-}
-
-export function getRefreshToken() {
-  return getCookieValue(REFRESH_TOKEN_COOKIE_NAME);
-}
-
-export function setAuthTokens(tokens: AuthTokens) {
-  setCookieValue(ACCESS_TOKEN_COOKIE_NAME, tokens.accessToken, 60 * 30);
-  setCookieValue(REFRESH_TOKEN_COOKIE_NAME, tokens.refreshToken, 60 * 60 * 24 * 7);
-}
-
-export function clearAuthTokens() {
-  clearCookieValue(ACCESS_TOKEN_COOKIE_NAME);
-  clearCookieValue(REFRESH_TOKEN_COOKIE_NAME);
 }
 
 /** A failed API call. The server writes `detail` for the user; anything else is replaced with a general message. */
@@ -146,69 +103,38 @@ export async function login(payload: LoginPayload) {
     body: JSON.stringify(payload),
   });
 
-  const tokens = await parseJsonResponse<TokenResponse>(response);
-  setAuthTokens({
-    accessToken: tokens.access_token,
-    refreshToken: tokens.refresh_token,
-  });
-
-  return tokens;
+  await assertOk(response);
 }
 
 export function createTokenRefresher() {
-  let refreshPromise: Promise<TokenResponse> | null = null;
-  return function refreshTokens(refreshToken?: string) {
+  let refreshPromise: Promise<void> | null = null;
+  /** Replaces the tokens, unless the session already changed since the caller saw `version`. */
+  return function refreshTokens(version = getSessionVersion()) {
     if (refreshPromise) {
       return refreshPromise;
     }
-
-    const tokenToUse = refreshToken ?? getRefreshToken();
-    if (!tokenToUse) {
-      return Promise.reject(new Error("Refresh token is missing."));
+    if (version === null) {
+      return Promise.reject(new Error("Nobody is signed in."));
     }
-    const cookieBound = getRefreshToken() === tokenToUse;
 
-    const currentTokens = (): TokenResponse => {
-      const accessToken = getAccessToken();
-      const currentRefreshToken = getRefreshToken();
-      if (!accessToken || !currentRefreshToken) {
-        throw new Error("Session changed during token refresh.");
-      }
-      return { access_token: accessToken, refresh_token: currentRefreshToken, token_type: "bearer" };
+    // Another tab may have refreshed or signed out in the meantime.
+    const replaced = () => {
+      const latest = getSessionVersion();
+      if (latest === null) throw new Error("Session changed during token refresh.");
+      return latest !== version;
     };
 
-    const performRefresh = async (coordinated: boolean): Promise<TokenResponse> => {
-      if (cookieBound && getRefreshToken() !== tokenToUse) {
-        return currentTokens();
-      }
-      const response = await $fetch("/auth/refresh", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: tokenToUse }),
-      });
+    const performRefresh = async (coordinated: boolean) => {
+      if (replaced()) return;
+      const response = await $fetch("/auth/refresh", { method: "POST" });
+      if (response.ok) return;
 
-      if (!response.ok) {
-        const latest = getRefreshToken();
-        if (cookieBound && latest && latest !== tokenToUse) {
-          return currentTokens();
-        }
-        if (
-          coordinated &&
-          cookieBound &&
-          latest === tokenToUse &&
-          (response.status === 401 || response.status === 403)
-        ) {
-          clearAuthTokens();
-        }
-        return parseJsonResponse<TokenResponse>(response);
+      const latest = getSessionVersion();
+      if (latest !== null && latest !== version) return;
+      if (coordinated && latest === version && (response.status === 401 || response.status === 403)) {
+        clearSession();
       }
-
-      const tokens = await parseJsonResponse<TokenResponse>(response);
-      if (cookieBound && getRefreshToken() !== tokenToUse) {
-        return currentTokens();
-      }
-      setAuthTokens({ accessToken: tokens.access_token, refreshToken: tokens.refresh_token });
-      return tokens;
+      await assertOk(response);
     };
 
     refreshPromise = withAuthLock(performRefresh).finally(() => {
@@ -220,22 +146,19 @@ export function createTokenRefresher() {
 
 export const refreshTokens = createTokenRefresher();
 
+/** Renews an access token that is about to expire, for requests that cannot retry, such as the chat's. */
+export async function ensureFreshSession() {
+  if (getSessionVersion() === null || readCookie(cookies(), FRESH_COOKIE) !== null) return;
+  // The request itself reports a session that could not be renewed.
+  await refreshTokens().catch(() => {});
+}
+
 export function logout() {
   return withAuthLock(async () => {
-    const refreshToken = getRefreshToken();
-    const response = await $fetch("/auth/logout", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
-
-    const payload = await parseJsonResponse<MessageResponse>(response);
-    if (getRefreshToken() === refreshToken) {
-      clearAuthTokens();
-    }
-    return payload;
+    const response = await $fetch("/auth/logout", { method: "POST" });
+    // The answer clears the cookies, whether or not the server could revoke the token.
+    clearSession();
+    return parseJsonResponse<MessageResponse>(response);
   });
 }
 
@@ -244,22 +167,7 @@ export async function getMe() {
   return parseJsonResponse<User>(response);
 }
 
-function shouldRetryWithRefresh(path: string, response: Response) {
-  return response.status === 401 && !path.startsWith("/auth/") && getRefreshToken() !== null;
-}
-
-function withAuthHeaders(init?: RequestInit) {
-  const headers = new Headers(init?.headers);
-  const accessToken = getAccessToken();
-
-  if (accessToken && !headers.has("Authorization")) {
-    headers.set("Authorization", `Bearer ${accessToken}`);
-  }
-
-  return headers;
-}
-
-async function send(path: string, init: RequestInit) {
+async function send(path: string, init?: RequestInit) {
   try {
     return await fetch(`/api${path}`, init);
   } catch {
@@ -267,31 +175,15 @@ async function send(path: string, init: RequestInit) {
   }
 }
 
-/** Calls the API as the signed-in user, refreshing an expired access token once. */
+/** Calls the API as the signed-in user, refreshing an expired access token once. The cookies travel by themselves. */
 export const $fetch = async (path: string, init?: RequestInit) => {
-  const previousAccessToken = getAccessToken();
-  const headers = withAuthHeaders(init);
+  const version = getSessionVersion();
+  const response = await send(path, init);
 
-  const response = await send(path, {
-    ...init,
-    headers,
-  });
-
-  if (!shouldRetryWithRefresh(path, response)) {
+  if (response.status !== 401 || path.startsWith("/auth/") || getSessionVersion() === null) {
     return response;
   }
 
-  const latestAccessToken = getAccessToken();
-  if (
-    new Headers(init?.headers).has("Authorization") ||
-    !latestAccessToken ||
-    latestAccessToken === previousAccessToken
-  ) {
-    await refreshTokens();
-  }
-
-  return send(path, {
-    ...init,
-    headers: withAuthHeaders(init),
-  });
+  await refreshTokens(version ?? undefined);
+  return send(path, init);
 };

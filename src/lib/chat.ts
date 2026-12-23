@@ -19,9 +19,8 @@ import { getEnv } from "#/environment";
 import { buildDiscoveredTables, type LogProcessResponse } from "#/lib/chat-tables";
 import { logError } from "#/lib/http.server";
 import { limitChat } from "#/lib/protection.server";
+import { ACCESS_COOKIE, readCookie } from "#/lib/session";
 import { widgetSchema } from "#/lib/widgets";
-
-const ACCESS_TOKEN_COOKIE = "logdog-access-token";
 
 const MAX_PERSISTED_MESSAGES = 500;
 const MAX_MESSAGE_CONTENT_LENGTH = 100_000;
@@ -565,7 +564,7 @@ export const streamLogChat = createServerFn({ method: "POST" })
     const backendOrigin = `${requestUrl.protocol}//${requestUrl.host}`;
 
     const cookies = request.headers.get("cookie") ?? "";
-    const accessToken = parseCookieValue(cookies, ACCESS_TOKEN_COOKIE);
+    const accessToken = readCookie(cookies, ACCESS_COOKIE);
     const authorizationHeader = accessToken ? `Bearer ${accessToken}` : "";
 
     await limitChat(accessToken, env);
@@ -646,7 +645,7 @@ export const generateChatSuggestions = createServerFn({ method: "POST" })
     const backendOrigin = `${requestUrl.protocol}//${requestUrl.host}`;
 
     const cookies = request.headers.get("cookie") ?? "";
-    const accessToken = parseCookieValue(cookies, ACCESS_TOKEN_COOKIE);
+    const accessToken = readCookie(cookies, ACCESS_COOKIE);
     const authorizationHeader = accessToken ? `Bearer ${accessToken}` : "";
 
     const groupMetadata = await fetchLogGroupMetadata(data.entryId, backendOrigin, authorizationHeader);
@@ -725,23 +724,3 @@ export const generateChatSuggestions = createServerFn({ method: "POST" })
     }
     return ["How do I upload logs?", "What kind of data works?", "Show me the basics"];
   });
-
-function parseCookieValue(cookieHeader: string, name: string): string | null {
-  for (const cookie of cookieHeader.split(";")) {
-    const trimmed = cookie.trim();
-    const eqIndex = trimmed.indexOf("=");
-    if (eqIndex === -1) {
-      continue;
-    }
-    const key = trimmed.slice(0, eqIndex).trim();
-    if (key === name) {
-      // Tokens hold only characters that need no escaping, so a value that cannot be decoded is not one.
-      try {
-        return decodeURIComponent(trimmed.slice(eqIndex + 1).trim());
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
-}

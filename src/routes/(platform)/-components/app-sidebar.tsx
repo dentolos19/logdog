@@ -38,8 +38,7 @@ export function AppSidebar() {
   const avatarInitials = (user?.email ?? "?").slice(0, 2).toUpperCase();
 
   const onSignOut = async () => {
-    await signOut();
-    await navigate({ to: "/auth" });
+    if (await signOut()) await navigate({ to: "/auth" });
   };
 
   return (
