@@ -86,6 +86,27 @@ export type FormatDistributionItem = {
   count: number;
 };
 
+export type DashboardFile = {
+  id: string;
+  name: string;
+  group_id: string;
+  group_name: string;
+  created_at: string;
+  status: string | null;
+  error: string | null;
+  row_count: number;
+  /** Set when the file has one table to open directly. */
+  table_id: string | null;
+};
+
+export type DashboardGroup = {
+  id: string;
+  name: string;
+  file_count: number;
+  table_count: number;
+  active_at: string;
+};
+
 export type DashboardStats = {
   log_group_count: number;
   total_files: number;
@@ -98,6 +119,9 @@ export type DashboardStats = {
   };
   avg_parser_confidence: number | null;
   format_distribution: FormatDistributionItem[];
+  recent_files: DashboardFile[];
+  failed_files: DashboardFile[];
+  recent_groups: DashboardGroup[];
 };
 
 export type GroupStats = {

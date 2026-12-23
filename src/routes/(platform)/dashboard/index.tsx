@@ -1,31 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { BarChart3Icon, FileIcon, FolderOpenIcon, GaugeIcon, PieChartIcon, RowsIcon } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { ScrollTextIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bar, BarChart, Cell, Pie, PieChart, XAxis } from "recharts";
 
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
-import {
-  ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "#/components/ui/chart";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
 import { Skeleton } from "#/components/ui/skeleton";
 import { type DashboardStats, getDashboardStats } from "#/lib/logs";
+import { cn } from "#/lib/utils";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
-import { StatCard } from "#/routes/(platform)/dashboard/-components/stat-card";
-
-const CHART_COLORS = ["#F9F618", "#F4F4F4", "#9A9A9A", "#404040", "#D9D9D9", "#6B6B6B", "#C8C8C8", "#141414"];
-
-const processStatusChartConfig = {
-  queued: { label: "Queued", color: "#3B82F6" },
-  processing: { label: "Processing", color: "#F59E0B" },
-  completed: { label: "Completed", color: "#22C55E" },
-  failed: { label: "Failed", color: "#EF4444" },
-} satisfies import("#/components/ui/chart").ChartConfig;
+import { StatStrip } from "#/routes/(platform)/-components/stat-strip";
+import { FailedFiles, RecentFiles, RecentGroups } from "#/routes/(platform)/dashboard/-components/activity";
+import { BarList } from "#/routes/(platform)/dashboard/-components/bar-list";
 
 export const Route = createFileRoute("/(platform)/dashboard/")({
   head: () => ({ meta: [{ title: "Dashboard - Logdog" }] }),
@@ -50,32 +37,22 @@ function DashboardPage() {
     void fetchStats();
   }, [fetchStats]);
 
-  const processStatusData = useMemo(() => {
+  const processStatuses = useMemo(() => {
     if (!stats) return [];
     return [
-      { status: "queued", value: stats.processes.queued },
-      { status: "processing", value: stats.processes.processing },
-      { status: "completed", value: stats.processes.completed },
-      { status: "failed", value: stats.processes.failed },
+      { label: "Completed", value: stats.processes.completed, className: "bg-success" },
+      { label: "Processing", value: stats.processes.processing, className: "bg-warning" },
+      { label: "Queued", value: stats.processes.queued, className: "bg-muted-foreground" },
+      { label: "Failed", value: stats.processes.failed, className: "bg-destructive" },
     ];
   }, [stats]);
 
-  const fileFormatData = useMemo(() => {
+  const fileFormats = useMemo(() => {
     if (!stats) return [];
-    return stats.format_distribution.map((item) => ({
-      format: item.format,
-      value: item.count,
-    }));
+    return stats.format_distribution
+      .map((item) => ({ label: item.format.replace(/^\./, "").toUpperCase() || "Unknown", value: item.count }))
+      .sort((left, right) => right.value - left.value);
   }, [stats]);
-
-  const fileFormatChartConfig = useMemo(() => {
-    const config: Record<string, { label: string }> = {};
-    fileFormatData.forEach((item) => {
-      const label = item.format.replace(/^\./, "").toUpperCase() || "UNKNOWN";
-      config[item.format] = { label };
-    });
-    return config;
-  }, [fileFormatData]);
 
   if (error !== null) {
     return (
@@ -99,104 +76,126 @@ function DashboardPage() {
   return (
     <>
       <PageHeader breadcrumbs={[{ label: "Dashboard" }]} />
-      <div className={"flex flex-1 flex-col gap-6 p-4 md:p-6"}>
-        <div className={"grid gap-4 md:grid-cols-2 lg:grid-cols-4"}>
-          <StatCard
-            description={"Total log groups created."}
-            icon={FolderOpenIcon}
-            loading={loading}
-            title={"Log Groups"}
-            value={stats?.log_group_count ?? 0}
-          />
-          <StatCard
-            description={"Files uploaded across all groups."}
-            icon={FileIcon}
-            loading={loading}
-            title={"Total Files"}
-            value={stats?.total_files ?? 0}
-          />
-          <StatCard
-            description={"Rows parsed from your files."}
-            icon={RowsIcon}
-            loading={loading}
-            title={"Total Rows"}
-            value={stats?.total_rows ?? 0}
-          />
-          <StatCard
-            description={"Across all completed processes."}
-            icon={GaugeIcon}
-            loading={loading}
-            title={"Average Parser Confidence"}
-            value={stats?.avg_parser_confidence != null ? `${Math.round(stats.avg_parser_confidence * 100)}%` : "—"}
-          />
-        </div>
+      <div className={"flex flex-1 flex-col gap-4 p-4 md:p-6"}>
+        <StatStrip
+          loading={loading}
+          stats={[
+            { label: "Log Groups", value: stats?.log_group_count ?? 0 },
+            { label: "Files", value: stats?.total_files ?? 0 },
+            { label: "Parsed Rows", value: stats?.total_rows ?? 0 },
+            {
+              label: "Avg. Confidence",
+              value: stats?.avg_parser_confidence != null ? `${Math.round(stats.avg_parser_confidence * 100)}%` : "—",
+            },
+          ]}
+        />
 
-        <div className={"grid gap-4 md:grid-cols-2"}>
-          <Card>
-            <CardHeader className={"pb-2"}>
-              <CardTitle className={"flex items-center gap-2 text-sm font-medium"}>
-                <BarChart3Icon className={"size-4 text-muted-foreground"} />
-                Process Status
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <Skeleton className={"h-[200px] w-full"} />
-              ) : processStatusData.length === 0 || processStatusData.every((d) => d.value === 0) ? (
-                <p className={"py-8 text-center text-sm text-muted-foreground"}>No process data yet.</p>
-              ) : (
-                <ChartContainer className={"h-[200px] w-full"} config={processStatusChartConfig}>
-                  <BarChart data={processStatusData}>
-                    <XAxis axisLine={false} dataKey="status" tickLine={false} />
-                    <ChartTooltip content={<ChartTooltipContent nameKey="status" />} />
-                    <Bar dataKey="value" radius={[4, 4, 0, 0]}>
-                      {processStatusData.map((entry) => (
-                        <Cell fill={`var(--color-${entry.status})`} key={`cell-${entry.status}`} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ChartContainer>
-              )}
-            </CardContent>
-          </Card>
+        {stats !== null && stats.total_files === 0 ? (
+          <Empty className={"flex-none border"}>
+            <EmptyHeader>
+              <EmptyMedia variant={"icon"}>
+                <ScrollTextIcon />
+              </EmptyMedia>
+              <EmptyTitle>No Files Yet</EmptyTitle>
+              <EmptyDescription>
+                Upload files to a log group to see their formats and parsing results here.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button asChild>
+                <Link to={"/logs"}>Go to Logs</Link>
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ) : (
+          <>
+            {stats !== null && stats.failed_files.length > 0 && (
+              <DashboardList title={"Needs Attention"}>
+                <FailedFiles files={stats.failed_files} />
+              </DashboardList>
+            )}
 
-          <Card>
-            <CardHeader className={"pb-2"}>
-              <CardTitle className={"flex items-center gap-2 text-sm font-medium"}>
-                <PieChartIcon className={"size-4 text-muted-foreground"} />
-                File Format Distribution
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {loading ? (
-                <Skeleton className={"h-[200px] w-full"} />
-              ) : fileFormatData.length === 0 ? (
-                <p className={"py-8 text-center text-sm text-muted-foreground"}>No file format data yet.</p>
-              ) : (
-                <ChartContainer className={"h-[200px] w-full"} config={fileFormatChartConfig}>
-                  <PieChart>
-                    <Pie
-                      cx="50%"
-                      cy="50%"
-                      data={fileFormatData}
-                      dataKey="value"
-                      nameKey="format"
-                      outerRadius={80}
-                      paddingAngle={2}
-                    >
-                      {fileFormatData.map((entry, index) => (
-                        <Cell fill={CHART_COLORS[index % CHART_COLORS.length]} key={`cell-${entry.format}`} />
-                      ))}
-                    </Pie>
-                    <ChartTooltip content={<ChartTooltipContent nameKey="format" />} />
-                    <ChartLegend content={<ChartLegendContent nameKey="format" />} />
-                  </PieChart>
-                </ChartContainer>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+            <div className={"grid gap-4 lg:grid-cols-5"}>
+              <DashboardList className={"lg:col-span-3"} loading={loading} title={"Recent Files"}>
+                <RecentFiles files={stats?.recent_files ?? []} />
+              </DashboardList>
+              <DashboardList
+                action={
+                  <Link
+                    className={
+                      "relative block rounded-sm text-sm leading-[1.4] text-muted-foreground underline-offset-4 outline-none after:absolute after:-inset-3 hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                    }
+                    to={"/logs"}
+                  >
+                    All Log Groups
+                  </Link>
+                }
+                className={"lg:col-span-2"}
+                loading={loading}
+                title={"Log Groups"}
+              >
+                <RecentGroups groups={stats?.recent_groups ?? []} />
+              </DashboardList>
+            </div>
+
+            <div className={"grid gap-4 md:grid-cols-2"}>
+              <DashboardCard loading={loading} title={"Process Status"}>
+                <BarList items={processStatuses} />
+              </DashboardCard>
+              <DashboardCard loading={loading} title={"File Formats"}>
+                <BarList items={fileFormats} />
+              </DashboardCard>
+            </div>
+          </>
+        )}
       </div>
     </>
+  );
+}
+
+function DashboardCard({ title, loading, children }: { title: string; loading: boolean; children: React.ReactNode }) {
+  return (
+    <Card size={"sm"}>
+      <CardHeader>
+        <CardTitle>
+          <h2>{title}</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>{loading ? <Skeleton className={"h-[116px] w-full"} /> : children}</CardContent>
+    </Card>
+  );
+}
+
+function DashboardList({
+  title,
+  action,
+  loading = false,
+  className,
+  children,
+}: {
+  title: string;
+  action?: React.ReactNode;
+  loading?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card className={cn("gap-3 pb-0! data-[size=sm]:gap-3", className)} size={"sm"}>
+      <CardHeader>
+        <CardTitle>
+          <h2>{title}</h2>
+        </CardTitle>
+        {action !== undefined && <CardAction className={"row-span-1"}>{action}</CardAction>}
+      </CardHeader>
+      {loading ? (
+        <div className={"flex flex-col gap-3 border-t p-4"}>
+          <Skeleton className={"h-9 w-full"} />
+          <Skeleton className={"h-9 w-full"} />
+          <Skeleton className={"h-9 w-full"} />
+        </div>
+      ) : (
+        children
+      )}
+    </Card>
   );
 }
