@@ -39,7 +39,7 @@ import {
 } from "#/components/ui/message-scroller";
 import { Spinner } from "#/components/ui/spinner";
 import { ensureFreshSession } from "#/lib/auth";
-import { generateChatSuggestions, streamLogChat } from "#/lib/chat";
+import { generateChatSuggestions, MAX_MESSAGE_CONTENT_LENGTH, MAX_PERSISTED_MESSAGES, streamLogChat } from "#/lib/chat";
 import { getLogChatMessages, replaceLogChatMessages } from "#/lib/logs";
 import { ChatMessageItem, getMessageWidgets } from "#/routes/(platform)/logs/-components/chat-message";
 
@@ -51,12 +51,12 @@ type ChatbotTabProps = {
   tables: Array<{ id: string; name: string }> | null;
 };
 
-type StarterMessage = {
+type Suggestion = {
   display: string;
   prompt: string;
 };
 
-const STARTER_MESSAGES: StarterMessage[] = [
+const STARTER_MESSAGES: Suggestion[] = [
   {
     display: "Summarize all logs in this group",
     prompt:
@@ -86,9 +86,6 @@ function withStarterText(message: UIMessage): UIMessage {
     }),
   };
 }
-
-const MAX_PERSISTED_MESSAGES = 500;
-const MAX_MESSAGE_CONTENT_LENGTH = 100_000;
 
 function trimChatMessages<T>(messages: readonly T[]) {
   return messages.slice(-MAX_PERSISTED_MESSAGES);
@@ -157,11 +154,6 @@ function ErrorBadge({ label, message }: { label: string; message: string }) {
     </Collapsible>
   );
 }
-
-type Suggestion = {
-  display: string;
-  prompt: string;
-};
 
 function messagesEqual(a: readonly UIMessage[], b: readonly UIMessage[]) {
   if (a.length !== b.length) return false;
@@ -344,7 +336,7 @@ export function ChatbotTab({ entryId, groupName, onShowData, tables }: ChatbotTa
     }
 
     const lastAssistantMessage = visibleMessages[visibleMessages.length - 1];
-    if (!lastAssistantMessage || lastAssistantMessage.id === lastAssistantMessageIdRef.current) {
+    if (lastAssistantMessage.id === lastAssistantMessageIdRef.current) {
       return;
     }
 
@@ -357,10 +349,6 @@ export function ChatbotTab({ entryId, groupName, onShowData, tables }: ChatbotTa
         .join("\n");
       return { role: msg.role as "user" | "assistant", content: text.slice(0, 2000) };
     });
-
-    if (recentForSuggestions.length === 0) {
-      return;
-    }
 
     setIsGeneratingSuggestions(true);
 
@@ -417,10 +405,10 @@ export function ChatbotTab({ entryId, groupName, onShowData, tables }: ChatbotTa
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       {(hydrateError !== null || persistError !== null || error !== undefined) && (
         <div className="mx-auto flex w-full max-w-4xl flex-wrap gap-2 px-4 pt-3">
-          {hydrateError !== null && <ErrorBadge label={"Could Not Load"} message={hydrateError} />}
-          {persistError !== null && <ErrorBadge label={"Could Not Save"} message={persistError} />}
+          {hydrateError !== null && <ErrorBadge label="Could Not Load" message={hydrateError} />}
+          {persistError !== null && <ErrorBadge label="Could Not Save" message={persistError} />}
           {error !== undefined && (
-            <ErrorBadge label={"No Response"} message={error.message || "Could not generate a response."} />
+            <ErrorBadge label="No Response" message={error.message || "Could not generate a response."} />
           )}
         </div>
       )}

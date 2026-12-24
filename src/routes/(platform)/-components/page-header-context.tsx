@@ -22,17 +22,13 @@ const PageHeaderContext = createContext<PageHeaderContextValue>({
 
 export function PageHeaderProvider({ children }: { children: ReactNode }) {
   const [breadcrumbs, setBreadcrumbsState] = useState<BreadcrumbItem[]>([]);
-  const [isLoading, setIsLoadingState] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [actionsContainer, setActionsContainer] = useState<HTMLDivElement | null>(null);
 
   const setBreadcrumbs = useCallback((items: BreadcrumbItem[]) => {
     setBreadcrumbsState((previous) => {
       return JSON.stringify(previous) === JSON.stringify(items) ? previous : items;
     });
-  }, []);
-
-  const setIsLoading = useCallback((loading: boolean) => {
-    setIsLoadingState(loading);
   }, []);
 
   return (

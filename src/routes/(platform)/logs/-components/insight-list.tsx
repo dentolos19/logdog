@@ -3,20 +3,18 @@ import { cn } from "#/lib/utils";
 type InsightListProps = {
   items: string[];
   title: string;
-  className?: string;
-  ordered?: boolean;
 };
 
 /** A titled list of findings from the AI. Renders nothing without items. */
-export function InsightList({ items, title, className, ordered = false }: InsightListProps) {
+export function InsightList({ items, title }: InsightListProps) {
   if (items.length === 0) {
     return null;
   }
 
   return (
-    <div className={cn("flex min-w-0 flex-col gap-1.5", className)}>
+    <div className={"flex min-w-0 flex-col gap-1.5"}>
       <h4 className={"text-xs font-medium text-muted-foreground"}>{title}</h4>
-      <InsightItems items={items} ordered={ordered} />
+      <InsightItems items={items} />
     </div>
   );
 }

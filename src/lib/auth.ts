@@ -11,14 +11,10 @@ type LoginPayload = {
   password: string;
 };
 
-type User = {
+export type User = {
   id: string;
   email: string;
   created_at: string;
-};
-
-type MessageResponse = {
-  message: string;
 };
 
 const cookies = () => (typeof document === "undefined" ? "" : document.cookie);
@@ -177,7 +173,7 @@ export function logout() {
     const response = await $fetch("/auth/logout", { method: "POST" });
     // The answer clears the cookies, whether or not the server could revoke the token.
     clearSession();
-    return parseJsonResponse<MessageResponse>(response);
+    await assertOk(response);
   });
 }
 

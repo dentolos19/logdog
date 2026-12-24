@@ -7,6 +7,7 @@ import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from "#/compo
 import { Input } from "#/components/ui/input";
 import { Spinner } from "#/components/ui/spinner";
 import { AuthShell } from "#/routes/(public)/auth/-components/auth-shell";
+import { getEmailError } from "#/routes/(public)/auth/-components/email";
 import { authSearchSchema } from "#/routes/(public)/auth/-components/return-path";
 
 type FormError = { field?: "email" | "password"; message: string };
@@ -28,12 +29,9 @@ function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const validationError = useMemo((): FormError | null => {
-    if (!email.trim()) {
-      return { field: "email", message: "Email is required." };
-    }
-    const normalizedEmail = email.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      return { field: "email", message: "Please enter a valid email address." };
+    const emailError = getEmailError(email);
+    if (emailError !== null) {
+      return { field: "email", message: emailError };
     }
     if (!password) {
       return { field: "password", message: "Password is required." };
@@ -61,7 +59,7 @@ function LoginPage() {
 
     if (validationError !== null) {
       setError(validationError);
-      if (validationError?.field !== undefined) {
+      if (validationError.field !== undefined) {
         document.getElementById(validationError.field)?.focus();
       }
       return;

@@ -24,40 +24,28 @@ import { InsightItems, InsightList } from "#/routes/(platform)/logs/-components/
 import { SeverityBadge } from "#/routes/(platform)/logs/-components/severity-badge";
 import { saveWordReport } from "#/routes/(platform)/logs/-components/word-report";
 
-// ── Types ──────────────────────────────────────────────────────────────────────
-
 type ReportTabProps = {
   logGroupId: string;
   tableNames: { id: string; name: string }[];
 };
 
-// The fifth stat fills the last row on narrow screens.
 type TableReportState = {
-  tableName: string;
-  displayName: string;
   report: TableSummaryResponse | null;
   loading: boolean;
   generating: boolean;
 };
 
-// ── Main Component ─────────────────────────────────────────────────────────────
-
 export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
-  // Report state
   const [report, setReport] = useState<LogInsightReport | null>(null);
   const [loadingReport, setLoadingReport] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Group stats state
   const [stats, setStats] = useState<GroupStats | null>(null);
 
-  // Per-table reports state
   const [tableReports, setTableReports] = useState<Map<string, TableReportState>>(new Map());
-  const loadingTableIdsRef = useRef<Set<string>>(new Set());
-
-  // ── Fetch Report ──────────────────────────────────────────────────────────
+  const requestedTableIdsRef = useRef<Set<string>>(new Set());
 
   const fetchReport = useCallback(async () => {
     setLoadingReport(true);
@@ -87,8 +75,6 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
     void fetchStats();
   }, [fetchReport, fetchStats]);
 
-  // ── Generate / Regenerate Report ─────────────────────────────────────────
-
   const handleGenerate = useCallback(async () => {
     setGenerating(true);
     try {
@@ -115,84 +101,39 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
     }
   };
 
-  // ── Per-Table Reports ──────────────────────────────────────────────────
+  const updateTableReport = useCallback((tableId: string, change: Partial<TableReportState>) => {
+    setTableReports((previous) => {
+      const state = previous.get(tableId) ?? { report: null, loading: false, generating: false };
+      return new Map(previous).set(tableId, { ...state, ...change });
+    });
+  }, []);
 
   useEffect(() => {
-    for (const table of tableNames) {
-      const state = tableReports.get(table.id);
-      if (state === undefined && !loadingTableIdsRef.current.has(table.id)) {
-        loadingTableIdsRef.current.add(table.id);
-        setTableReports((prev) => {
-          if (prev.has(table.id)) {
-            return prev;
-          }
-
-          const next = new Map(prev);
-          next.set(table.id, {
-            tableName: table.id,
-            displayName: table.name,
-            report: null,
-            loading: true,
-            generating: false,
-          });
-          return next;
-        });
-
-        void loadTableSummary(logGroupId, table.id, table.name, setTableReports).finally(() => {
-          loadingTableIdsRef.current.delete(table.id);
-        });
-      }
+    for (const { id } of tableNames) {
+      if (requestedTableIdsRef.current.has(id)) continue;
+      requestedTableIdsRef.current.add(id);
+      updateTableReport(id, { loading: true });
+      // A summary that cannot be loaded counts as missing, so the user can generate it.
+      void getTableSummary(logGroupId, id)
+        .catch(() => null)
+        .then((summary) => updateTableReport(id, { report: summary, loading: false }));
     }
-  }, [tableNames, logGroupId, tableReports]);
+  }, [tableNames, logGroupId, updateTableReport]);
 
   const handleGenerateTableSummary = useCallback(
     async (tableId: string, displayName: string) => {
-      setTableReports((prev) => {
-        const next = new Map(prev);
-        const existing = next.get(tableId);
-        next.set(tableId, {
-          tableName: tableId,
-          displayName,
-          report: existing?.report ?? null,
-          loading: false,
-          generating: true,
-        });
-        return next;
-      });
-
+      updateTableReport(tableId, { generating: true });
       try {
-        const data = await generateTableSummary(logGroupId, tableId);
-        setTableReports((prev) => {
-          const next = new Map(prev);
-          next.set(tableId, {
-            tableName: tableId,
-            displayName,
-            report: data,
-            loading: false,
-            generating: false,
-          });
-          return next;
-        });
+        updateTableReport(tableId, { report: await generateTableSummary(logGroupId, tableId) });
         toast.success(`Summary generated for "${displayName}".`);
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Could not generate the summary.";
-        toast.error(message);
-        setTableReports((prev) => {
-          const next = new Map(prev);
-          const existing = next.get(tableId);
-          if (existing !== undefined) {
-            next.set(tableId, { ...existing, generating: false });
-          }
-          return next;
-        });
+        toast.error(err instanceof Error ? err.message : "Could not generate the summary.");
+      } finally {
+        updateTableReport(tableId, { generating: false });
       }
     },
-    [logGroupId],
+    [logGroupId, updateTableReport],
   );
-
-  // ── Derived ─────────────────────────────────────────────────────────────
-
-  const isLoading = loadingReport;
 
   const groupStats = [
     { label: "Files", value: stats?.file_count ?? 0 },
@@ -205,9 +146,7 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
     },
   ];
 
-  // ── Loading ─────────────────────────────────────────────────────────────
-
-  if (isLoading) {
+  if (loadingReport) {
     return (
       <div aria-busy className={"flex flex-col gap-6"}>
         <StatStrip loading stats={groupStats} />
@@ -216,8 +155,6 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
       </div>
     );
   }
-
-  // ── Error ───────────────────────────────────────────────────────────────
 
   if (error !== null) {
     return (
@@ -335,8 +272,6 @@ function InsightItemsOrEmpty({ items, empty, ordered }: { items: string[]; empty
   return <InsightItems items={items} ordered={ordered} />;
 }
 
-// ── PerTableReportsGrid ────────────────────────────────────────────────────────
-
 function PerTableReportsGrid({
   logGroupId,
   tableNames,
@@ -434,40 +369,4 @@ function PerTableReportsGrid({
       })}
     </div>
   );
-}
-
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
-async function loadTableSummary(
-  logGroupId: string,
-  tableId: string,
-  displayName: string,
-  setTableReports: React.Dispatch<React.SetStateAction<Map<string, TableReportState>>>,
-) {
-  try {
-    const data = await getTableSummary(logGroupId, tableId);
-    setTableReports((prev) => {
-      const next = new Map(prev);
-      next.set(tableId, {
-        tableName: tableId,
-        displayName,
-        report: data,
-        loading: false,
-        generating: false,
-      });
-      return next;
-    });
-  } catch {
-    setTableReports((prev) => {
-      const next = new Map(prev);
-      next.set(tableId, {
-        tableName: tableId,
-        displayName,
-        report: null,
-        loading: false,
-        generating: false,
-      });
-      return next;
-    });
-  }
 }

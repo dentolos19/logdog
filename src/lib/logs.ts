@@ -4,7 +4,6 @@ export type LogGroup = {
   id: string;
   user_id: string;
   name: string;
-  profile_name?: string | null;
   created_at: string;
   file_count: number;
   table_count: number;
@@ -25,31 +24,14 @@ export type LogProcess = {
   group_id: string;
   file_id: string | null;
   status: LogProcessStatus;
-  classification: LogProcessClassification | Record<string, unknown> | null;
-  result: LogProcessResult | Record<string, unknown> | null;
+  classification: Record<string, unknown> | null;
+  result: Record<string, unknown> | null;
   error: string | null;
   created_at: string;
   updated_at: string;
 };
 
 export type LogProcessStatus = "queued" | "processing" | "completed" | "failed";
-
-export type LogProcessClassification = {
-  dominant_format?: string;
-  structural_class?: string;
-  selected_parser_key?: string;
-  file_classifications?: Array<Record<string, unknown>>;
-  warnings?: string[];
-  confidence?: number;
-};
-
-export type LogProcessResult = {
-  table_definitions?: Array<Record<string, unknown>>;
-  records?: Record<string, unknown>;
-  parser_key?: string;
-  warnings?: string[];
-  confidence?: number;
-};
 
 export type UploadFilesResponse = {
   process_ids: string[];
@@ -75,7 +57,6 @@ export type ProcessEnqueuedResponse = {
 export type FilteredExportPayload = {
   format: "csv" | "json";
   search?: string;
-  levels?: string[];
   field_filters?: Record<string, string>;
   timestamp_from?: string;
   timestamp_to?: string;
@@ -183,22 +164,12 @@ type ReplaceChatMessagesResponse = {
   saved_messages: number;
 };
 
-type MessageResponse = {
-  message: string;
-};
-
-type CreateLogGroupPayload = {
+type LogGroupPayload = {
   name: string;
-  profile_name?: string;
-};
-
-type UpdateLogGroupPayload = {
-  name: string;
-  profile_name?: string;
 };
 
 type CreateProcessPayload = {
-  file_ids?: string[];
+  file_ids: string[];
 };
 
 export async function listLogGroups() {
@@ -206,7 +177,7 @@ export async function listLogGroups() {
   return parseJsonResponse<LogGroup[]>(response);
 }
 
-export async function createLogGroup(payload: CreateLogGroupPayload) {
+export async function createLogGroup(payload: LogGroupPayload) {
   const response = await $fetch("/logs", {
     method: "POST",
     headers: {
@@ -223,7 +194,7 @@ export async function getLogGroup(groupId: string) {
   return parseJsonResponse<LogGroup>(response);
 }
 
-export async function updateLogGroup(groupId: string, payload: UpdateLogGroupPayload) {
+export async function updateLogGroup(groupId: string, payload: LogGroupPayload) {
   const response = await $fetch(`/logs/${groupId}`, {
     method: "PATCH",
     headers: {
@@ -240,7 +211,7 @@ export async function deleteLogGroup(groupId: string) {
     method: "DELETE",
   });
 
-  return parseJsonResponse<MessageResponse>(response);
+  await assertOk(response);
 }
 
 export async function uploadLogFiles(groupId: string, files: File[]) {
@@ -301,13 +272,13 @@ export async function listLogProcesses(groupId: string) {
   return parseJsonResponse<LogProcess[]>(response);
 }
 
-export async function createLogProcess(groupId: string, payload?: CreateProcessPayload) {
+export async function createLogProcess(groupId: string, payload: CreateProcessPayload) {
   const response = await $fetch(`/logs/${groupId}/processes`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(payload ?? {}),
+    body: JSON.stringify(payload),
   });
 
   return parseJsonResponse<ProcessEnqueuedResponse>(response);

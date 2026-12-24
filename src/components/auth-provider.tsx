@@ -10,19 +10,14 @@ import {
   onSessionEnd,
   refreshTokens,
   register,
+  type User,
 } from "#/lib/auth";
-
-type AuthUser = {
-  id: string;
-  email: string;
-  created_at: string;
-};
 
 /** Why nobody is signed in, when someone was. */
 type SessionEnd = "expired" | "signed-out";
 
 type AuthContextValue = {
-  user: AuthUser | null;
+  user: User | null;
   sessionEnd: SessionEnd | null;
   isLoading: boolean;
   isAuthenticated: boolean;
@@ -35,7 +30,7 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [sessionEnd, setSessionEnd] = useState<SessionEnd | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 

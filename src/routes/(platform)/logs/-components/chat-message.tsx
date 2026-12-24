@@ -17,22 +17,15 @@ import { WidgetStats } from "#/routes/(platform)/logs/-components/widget-stats";
 
 type ChatMessageItemProps = {
   message: UIMessage;
-  entryId?: string;
-  groupName?: string;
-  tableNameMap?: Record<string, string>;
+  entryId: string;
+  groupName: string;
+  tableNameMap: Record<string, string>;
 };
 
-function redactIds(text: string, entryId?: string, groupName?: string, tableNameMap?: Record<string, string>): string {
-  let result = text;
-  if (entryId && groupName && entryId !== groupName && entryId.length > 0) {
-    result = result.replaceAll(entryId, groupName);
-  }
-  if (tableNameMap) {
-    for (const [rawName, displayName] of Object.entries(tableNameMap)) {
-      if (rawName !== displayName) {
-        result = result.replaceAll(rawName, displayName);
-      }
-    }
+function redactIds(text: string, entryId: string, groupName: string, tableNameMap: Record<string, string>) {
+  let result = text.replaceAll(entryId, groupName);
+  for (const [rawName, displayName] of Object.entries(tableNameMap)) {
+    result = result.replaceAll(rawName, displayName);
   }
   return result;
 }
