@@ -18,7 +18,7 @@
 
 In `production`, the databases, the bucket, and the Worker are protected: a plan that would replace or delete them fails before anything is applied, so a rename or a removed declaration cannot lose data. To remove one on purpose, deploy without `RemovalPolicy.protect` first. See [decision 0005](../decisions/0005-protect-data-and-public-endpoints.md).
 
-Deployed stages keep their state in Cloudflare, in the `logdog-state` Worker, so CI and every machine with the Cloudflare credentials share it. Secrets stored in state are encrypted with `ALCHEMY_PASSWORD`; keep it in a password manager, since losing it loses access to them. The deployment token needs access to Workers Scripts, Durable Objects, D1, R2, Containers, the `logdog.dennise.me` zone's Workers routes, and Turnstile.
+Deployed stages keep their state in the shared `denizen-state` Worker at `state.dennise.me`, which Denizen provisions, so CI and every machine with the Cloudflare credentials share it. Secrets stored in state are encrypted with `ALCHEMY_PASSWORD`; keep it in a password manager, since losing it loses access to them. The deployment token needs access to Workers Scripts, Durable Objects, D1, R2, Containers, the `logdog.dennise.me` zone's Workers routes, and Turnstile.
 
 ## Secrets
 
