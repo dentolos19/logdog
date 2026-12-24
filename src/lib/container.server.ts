@@ -8,10 +8,16 @@ import { sessionResponse, withSession } from "#/lib/session.server";
 
 const PORT = 3001;
 // The Worker's secrets and the settings `alchemy.run.ts` derives from the stage, passed on to the server.
-const SERVER_KEYS = ["OPENROUTER_API_KEY", "OPENROUTER_MODEL", "OPENROUTER_REFERER", "OPENROUTER_TITLE", "SECRET_KEY"];
+const SERVER_KEYS = [
+  "OPENROUTER_API_KEY",
+  "OPENROUTER_MODEL",
+  "OPENROUTER_REFERER",
+  "OPENROUTER_TITLE",
+  "SECRET_KEY",
+] as const;
 
 // A narrow environment keeps the Server class out of the `Cloudflare.Env` type it is part of.
-type ServerEnv = BridgeEnv & Record<string, unknown>;
+type ServerEnv = BridgeEnv & Record<(typeof SERVER_KEYS)[number], string>;
 
 /** The Python API server, one container behind the `SERVER` Durable Object namespace. */
 export class Server extends Container<ServerEnv> {
@@ -25,9 +31,7 @@ export class Server extends Container<ServerEnv> {
   defaultPort = PORT;
   sleepAfter = "10m";
   envVars: Record<string, string> = {
-    ...Object.fromEntries(
-      SERVER_KEYS.flatMap((key) => (typeof this.env[key] === "string" ? [[key, this.env[key] as string]] : [])),
-    ),
+    ...Object.fromEntries(SERVER_KEYS.map((key) => [key, this.env[key]])),
     LOGDOG_DATA_URL: `http://${DATA_HOST}`,
   };
 }

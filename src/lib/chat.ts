@@ -15,15 +15,14 @@ import { getRequest } from "@tanstack/react-start/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 
-import { getEnv } from "#/environment";
 import { buildDiscoveredTables, type LogProcessResponse } from "#/lib/chat-tables";
 import { logError } from "#/lib/http.server";
 import { limitChat } from "#/lib/protection.server";
 import { ACCESS_COOKIE, readCookie } from "#/lib/session";
 import { widgetSchema } from "#/lib/widgets";
 
-const MAX_PERSISTED_MESSAGES = 500;
-const MAX_MESSAGE_CONTENT_LENGTH = 100_000;
+export const MAX_PERSISTED_MESSAGES = 500;
+export const MAX_MESSAGE_CONTENT_LENGTH = 100_000;
 /** The characters of history one request may send to the model, which reads them again on every step. */
 const MAX_HISTORY_LENGTH = 200_000;
 const MAX_OUTPUT_TOKENS = 8192;
@@ -39,7 +38,7 @@ const streamLogChatInputSchema = z.object({
 });
 
 const listAvailableTablesInputSchema = z.object({
-  include_columns: z.boolean().optional().default(true),
+  include_columns: z.boolean().default(true),
 });
 
 const executeSqlQueryInputSchema = z.object({
@@ -55,6 +54,20 @@ const getSqlCommandTemplatesInputSchema = z.object({
 
 function getErrorMessage(error: unknown, fallbackMessage: string) {
   return error instanceof Error ? error.message : fallbackMessage;
+}
+
+/**
+ * The app's own origin and the caller's token. Both come from the request and never from the client's data, so nobody
+ * can point the server at another host or hand it someone else's token.
+ */
+function getCaller() {
+  const request = getRequest();
+  const accessToken = readCookie(request.headers.get("cookie") ?? "", ACCESS_COOKIE);
+  return {
+    accessToken,
+    authorizationHeader: accessToken ? `Bearer ${accessToken}` : "",
+    origin: new URL(request.url).origin,
+  };
 }
 
 async function fetchBackend<T>(origin: string, authorizationHeader: string, path: string, body?: unknown): Promise<T> {
@@ -241,14 +254,10 @@ function hasUserTextMessage(messages: TextModelMessage[]) {
   });
 }
 
-function redactText(text: string, entryId: string, groupName: string, tableNameMap?: Map<string, string>) {
+function redactText(text: string, entryId: string, groupName: string, tableNameMap: Map<string, string>) {
   let content = text.replaceAll(entryId, `"${groupName}"`);
-  if (tableNameMap !== undefined) {
-    for (const [rawName, displayName] of tableNameMap) {
-      if (rawName !== displayName) {
-        content = content.replaceAll(rawName, `"${displayName}"`);
-      }
-    }
+  for (const [rawName, displayName] of tableNameMap) {
+    content = content.replaceAll(rawName, `"${displayName}"`);
   }
   return content;
 }
@@ -262,7 +271,7 @@ function sanitizeModelMessages(
   messages: TextModelMessage[],
   entryId: string,
   groupName: string,
-  tableNameMap?: Map<string, string>,
+  tableNameMap: Map<string, string>,
 ): TextModelMessage[] {
   if (entryId.length === 0 || entryId === groupName) {
     return messages;
@@ -386,7 +395,7 @@ function createLogChatServerTools(options: { entryId: string; origin: string; au
         };
       }
 
-      const includeColumns = include_columns ?? true;
+      const includeColumns = include_columns;
       const responseTables = includeColumns
         ? tables
         : tables.map((table) => ({
@@ -556,22 +565,13 @@ export const streamLogChat = createServerFn({ method: "POST" })
     }
     const modelMessages = recentHistory(allMessages);
 
-    // Derive backend origin and auth token server-side from the incoming
-    // request instead of accepting them from the client. This prevents SSRF
-    // and token-forwarding attacks.
-    const request = getRequest();
-    const requestUrl = new URL(request.url);
-    const backendOrigin = `${requestUrl.protocol}//${requestUrl.host}`;
-
-    const cookies = request.headers.get("cookie") ?? "";
-    const accessToken = readCookie(cookies, ACCESS_COOKIE);
-    const authorizationHeader = accessToken ? `Bearer ${accessToken}` : "";
+    const { accessToken, authorizationHeader, origin } = getCaller();
 
     await limitChat(accessToken, env);
 
     const tools = createLogChatServerTools({
       entryId: data.entryId,
-      origin: backendOrigin,
+      origin,
       authorizationHeader,
     });
 
@@ -579,8 +579,8 @@ export const streamLogChat = createServerFn({ method: "POST" })
     // conversational text. Tool outputs are not redacted because the model needs exact identifiers from prior tool
     // calls to answer follow-up questions.
     const [groupMetadata, processes] = await Promise.all([
-      fetchLogGroupMetadata(data.entryId, backendOrigin, authorizationHeader),
-      fetchLogProcesses(data.entryId, backendOrigin, authorizationHeader),
+      fetchLogGroupMetadata(data.entryId, origin, authorizationHeader),
+      fetchLogProcesses(data.entryId, origin, authorizationHeader),
     ]).catch((error: unknown) => {
       logError("chat_context_failed", error);
       throw new Error("The log group could not be loaded. Try again.");
@@ -597,23 +597,20 @@ export const streamLogChat = createServerFn({ method: "POST" })
     // Sanitize visible chat history but preserve tool-call/tool-result history.
     const sanitizedMessages = sanitizeModelMessages(modelMessages, data.entryId, logGroupName, tableNameMap);
 
-    const {
-      openRouterApiKey: orApiKey,
-      openRouterModel: orModel,
-      openRouterTitle: orTitle,
-      openRouterReferer: orReferer,
-    } = getEnv();
-
     // Stopping the response in the browser also stops the model.
     const abortController = new AbortController();
     const chatStream = chat({
       abortController,
       threadId: data.threadId,
       runId: data.runId,
-      adapter: createOpenRouterText(orModel as Parameters<typeof createOpenRouterText>[0], orApiKey, {
-        xTitle: orTitle,
-        httpReferer: orReferer,
-      } as Parameters<typeof createOpenRouterText>[2]),
+      adapter: createOpenRouterText(
+        env.OPENROUTER_MODEL as Parameters<typeof createOpenRouterText>[0],
+        env.OPENROUTER_API_KEY,
+        {
+          appTitle: env.OPENROUTER_TITLE,
+          httpReferer: env.OPENROUTER_REFERER,
+        },
+      ),
       messages: sanitizedMessages,
       systemPrompts: [buildSystemPrompt(logGroupName)],
       agentLoopStrategy: maxIterations(8),
@@ -640,23 +637,10 @@ const generateChatSuggestionsInputSchema = z.object({
 export const generateChatSuggestions = createServerFn({ method: "POST" })
   .validator((data: unknown) => generateChatSuggestionsInputSchema.parse(data))
   .handler(async ({ data }) => {
-    const request = getRequest();
-    const requestUrl = new URL(request.url);
-    const backendOrigin = `${requestUrl.protocol}//${requestUrl.host}`;
+    const { accessToken, authorizationHeader, origin } = getCaller();
 
-    const cookies = request.headers.get("cookie") ?? "";
-    const accessToken = readCookie(cookies, ACCESS_COOKIE);
-    const authorizationHeader = accessToken ? `Bearer ${accessToken}` : "";
-
-    const groupMetadata = await fetchLogGroupMetadata(data.entryId, backendOrigin, authorizationHeader);
+    const groupMetadata = await fetchLogGroupMetadata(data.entryId, origin, authorizationHeader);
     const logGroupName = normalizeGroupName(groupMetadata.name);
-
-    const {
-      openRouterApiKey: orApiKey,
-      openRouterModel: orModel,
-      openRouterTitle: orTitle,
-      openRouterReferer: orReferer,
-    } = getEnv();
 
     const suggestionSystemPrompt = [
       "You are a helpful assistant that suggests follow-up questions for a log analysis chatbot.",
@@ -678,13 +662,13 @@ export const generateChatSuggestions = createServerFn({ method: "POST" })
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${orApiKey}`,
+          Authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
           "Content-Type": "application/json",
-          ...(orTitle ? { "X-Title": orTitle } : {}),
-          ...(orReferer ? { "HTTP-Referer": orReferer } : {}),
+          "X-Title": env.OPENROUTER_TITLE,
+          "HTTP-Referer": env.OPENROUTER_REFERER,
         },
         body: JSON.stringify({
-          model: orModel,
+          model: env.OPENROUTER_MODEL,
           messages: [{ role: "system", content: suggestionSystemPrompt }, ...data.recentMessages],
           // Reasoning models think within this limit before they answer.
           max_tokens: 1000,
