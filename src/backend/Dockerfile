@@ -1,4 +1,4 @@
-FROM ghcr.io/astral-sh/uv:0.13.7-python3.13-trixie-slim
+FROM ghcr.io/astral-sh/uv:0.13.15-python3.13-trixie-slim
 
 ENV UV_NO_DEV=1 \
     PYTHONDONTWRITEBYTECODE=1 \
