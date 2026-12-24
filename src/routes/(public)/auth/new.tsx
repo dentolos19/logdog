@@ -169,6 +169,27 @@ function RegisterPage() {
             {isSubmitting && <Spinner data-icon={"inline-start"} />}
             Sign Up
           </Button>
+          <p className={"text-center text-xs text-muted-foreground"}>
+            By signing up, you agree to the{" "}
+            <a
+              className="rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"
+              href="https://dennise.me/terms"
+              rel="noopener"
+              target="_blank"
+            >
+              Terms of Service
+            </a>{" "}
+            and{" "}
+            <a
+              className="rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"
+              href="https://dennise.me/privacy"
+              rel="noopener"
+              target="_blank"
+            >
+              Privacy Policy
+            </a>
+            .
+          </p>
         </FieldGroup>
       </form>
     </AuthShell>
