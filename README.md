@@ -2,9 +2,7 @@
 
 ---
 
-Logdog turns raw log files of any format into structured, queryable tables without format-specific configuration. It is built for engineers, operators, and analysts who investigate incidents across heterogeneous equipment, sensor, process, and service logs.
-
-Users upload logs into log groups, and Logdog detects their structure, normalizes them into tables, and helps users analyze them with an AI chat assistant and generated reports.
+Logdog turns raw log files of any format into structured, queryable tables without format-specific configuration, then helps users analyze them with an AI chat assistant and generated reports. It is built for engineers, operators, and analysts who investigate incidents across equipment, sensor, process, and service logs.
 
 ## Features
 
@@ -31,7 +29,7 @@ Users upload logs into log groups, and Logdog detects their structure, normalize
 
 - [Bun](https://bun.sh) 1.5 or newer
 - [uv](https://docs.astral.sh/uv) with Python 3.13
-- [Docker](https://docs.docker.com/get-started/get-docker) for the local server container
+- [Docker](https://docs.docker.com/get-started/get-docker) for the server container and `just secure`
 - [Just](https://just.systems)
 
 ### Setup
@@ -42,13 +40,13 @@ Users upload logs into log groups, and Logdog detects their structure, normalize
    just setup
    ```
 
-2. Connect Alchemy to the `logdog` project in Infisical. Without Infisical access, ask the owner for the secrets and put them into `.env`.
+2. Connect Alchemy to the `logdog` project in Infisical. Without Infisical access, put your own or the owner's [secrets](docs/guides/development.md) into `.env`.
 
    ```sh
    bunx alchemy profile edit --add Infisical
    ```
 
-3. Start the app and open `http://localhost:3000`. D1, R2, and the server container all run on this machine.
+3. Start the app and open `http://localhost:3000`.
 
    ```sh
    just start

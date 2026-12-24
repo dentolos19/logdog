@@ -6,59 +6,27 @@ Logdog turns raw log files into structured, queryable tables without format-spec
 
 ## Users
 
-- Engineers and operators who need to debug or investigate incidents from heterogeneous log files.
+- Engineers and operators who debug or investigate incidents from heterogeneous log files.
 - Analysts who work with equipment, sensor, and process logs, such as the semiconductor manufacturing examples in [`samples`](samples).
 
 ## Core Features
 
-### Accounts
+- **Accounts**: Users register and sign in with an email address and password. Signing out revokes the session. When a session ends, the sign-in page says so and leads back to the page the user was on. See [0008](docs/decisions/0008-keep-session-tokens-in-http-only-cookies.md).
+- **Log Groups**: Users organize uploads into log groups that they can create, rename, and delete. Every group belongs to one user, and only its owner can reach its data. A group without files offers a sample log to try.
+- **Uploads**: Users upload one or more files to a group, each parsed in the background with its progress in the Processes tab. Original files are kept and can be downloaded or deleted.
+- **Parsing**: Archives and workbooks are expanded, and each file goes to an AI-assisted parser for text of any structure, a raw fallback, or a binary parser that extracts metadata and printable text. Each process records the parser's confidence. A failed file can be parsed again: its earlier tables stay until the new run succeeds, and a file already queued or processing cannot be queued twice.
+- **Data Exploration**: The Data tab lists a group's tables with AI-generated summaries. A table's page searches and filters its first rows by text, field, and UTC time range. Tables download as CSV or XLSX, and the rows that match the filters as CSV or JSON. Downloads always include every row, so a table with more rows than an Excel sheet holds only downloads as CSV.
+- **Chat Assistant**: Each group has one persistent chat in which an AI assistant lists its tables, runs SQL queries, and shows charts, tables, and statistics.
+- **Reports**: An AI insight report gives a summary, severity, top errors, a root cause hypothesis, a log sequence narrative, anomalies, and recommendations. It downloads as a Word document that also lists the tables and their rows. A workbook of the group, with a summary sheet and up to 10,000 rows of each table, needs no report.
+- **Dashboard**: Totals for log groups, files, and rows, process status counts, average parser confidence, and the distribution of file formats, with links to the newest files and groups and the reason each failed file's latest run failed. Until the first upload, it shows the steps to get started instead.
 
-- Users register and sign in with an email address and password. Sessions use access and refresh tokens in cookies that scripts cannot read, and refresh tokens are revoked on sign-out. When a session ends, the sign-in page says so and leads back to the page the user was on.
-- Every log group belongs to one user, and all data access is scoped to the owner.
+## Limits
 
-### Log Groups and Uploads
+- An upload takes up to 20 files and 25 MB in total. An archive holds up to 100 files of 10 MB each and 50 MB in total, nested two levels deep, and a workbook sheet up to 10,000 rows and 200,000 cells. An upload is checked as a whole before any file is saved. An archive or workbook that is over a limit or malformed fails instead of losing data silently. The limits are constants in [`orchestrator.py`](src/backend/parsers/orchestrator.py).
+- The AI extracts rows for one file or archive in up to 100 calls of up to 20 records each, within eight minutes. Records beyond that are parsed without the AI, and the process lists a warning.
+- A table holds up to 100 columns, and further fields go to its `extra` column. Tables from binary files hold only the first 256 KB and 500,000 characters of text; the original file stays complete.
+- Chat queries are read-only and reach only the current group's tables, including inside subqueries and common table expressions. They may use common aggregate, date, text, numeric, and window functions, but no custom functions, custom operators, or database metadata. Results stop at 500 rows, and D1 stops a query after 30 seconds.
 
-- Users organize uploads into log groups that they can create, rename, and delete.
-- A log group without files offers a sample log to try.
-- Users upload one or more files to a log group. Each upload is queued as a background process whose progress appears in the Processes tab.
-- Original files are kept in object storage and can be downloaded or deleted.
+## Scope
 
-### Parsing
-
-- A preprocessor expands archives and workbooks and classifies each file before selecting a parser pipeline.
-- Pipelines cover structured, semi-structured, and unstructured text through an AI-assisted universal parser, a raw ingest fallback, and a binary parser that extracts metadata and printable text.
-- Parsed records are stored as tables in a separate parsed-table database, and the parser's confidence is recorded with each process.
-- A file that failed can be parsed again. Its earlier tables stay until the new run succeeds, and a file that is already queued or processing cannot be queued twice.
-
-### Upload Limits
-
-Uploads are checked as a batch before any file is saved. Archives and workbook contents share limits for member size, member count, total expanded bytes, and nesting depth. If a limit is exceeded or an archive member is malformed, processing fails instead of silently omitting or truncating data. An archive holds up to 100 files of 10 MB each and 50 MB in total, nested two levels deep, and a workbook sheet up to 10,000 rows and 200,000 cells. The limits are constants in [`orchestrator.py`](src/backend/parsers/orchestrator.py).
-
-The AI extracts rows for one file or archive in up to 100 calls of up to 20 records each, and these calls stop after eight minutes. Records beyond either limit are parsed without the AI, and the process lists a warning. A table holds up to 100 columns, so further fields go to its `extra` column, and tables from binary files hold only the first 256 KB and 500,000 characters of text; the original file stays complete.
-
-### Data Exploration
-
-- The Data tab lists the parsed tables of a log group, with per-table data views and AI-generated table summaries.
-- A table's page searches and filters its first rows by text, field, and UTC time range.
-- Tables can be downloaded as CSV or XLSX, and the rows that match the filters as CSV or JSON. Downloads always include every row. A table with more rows than an Excel sheet holds can only be downloaded as CSV.
-
-### Chat Assistant
-
-- Each log group has a persistent chat in which an AI assistant lists available tables, runs SQL queries, and renders charts, tables, and statistics as widgets.
-
-Chat SQL queries are read-only and may reference only tables belonging to the current log group, including inside subqueries and common table expressions. A restricted set of built-in aggregate, date, text, numeric, and window functions is supported. Custom functions, custom operators, and database metadata queries are rejected. Queries run on the separate parsed-table database, so they can never reach accounts or other metadata. Results are limited to 500 rows, and D1 stops any query after 30 seconds.
-
-### Reports
-
-- The Report tab generates an AI insight report with a summary, severity, top errors, a root cause hypothesis, a log sequence narrative, anomalies, and recommendations.
-- Users can download a workbook of the log group, with a summary sheet and one sheet for each table, up to 10,000 rows each. Once the AI report exists, they can download it as a Word document that also lists the tables and their rows.
-
-### Dashboard
-
-- The dashboard shows totals for log groups, files, and rows, process status counts, average parser confidence, and the distribution of file formats.
-- Until the first file is uploaded, it shows the steps to get started instead.
-- It lists the newest files and log groups, each with a link, and the files whose latest run failed, with the reason.
-
-## Out of Scope
-
-- Streaming ingestion or connecting live log sources. Logs enter Logdog only through file uploads.
+- Logs enter Logdog only through file uploads. There is no streaming ingestion or connection to live log sources.
