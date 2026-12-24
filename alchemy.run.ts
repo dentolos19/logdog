@@ -93,20 +93,20 @@ export const App = Cloudflare.Website.Vite(
         OPENROUTER_REFERER: url,
         OPENROUTER_TITLE: production ? title : `${title} (${development ? "Development" : "Preview"})`,
         SECRET_KEY: secret("SECRET_KEY"),
-        TURNSTILE_SECRET: turnstile?.secret ?? Redacted.make(turnstileTestSecret),
+        TURNSTILE_SECRET_KEY: turnstile?.secret ?? Redacted.make(turnstileTestSecret),
         // The public site key is inlined into the client bundle, which renders the widget on the register form.
         VITE_TURNSTILE_SITE_KEY: turnstile?.sitekey ?? turnstileTestSiteKey,
 
         // Request limits per minute. See decision 0005.
-        THROTTLE_SIGN_IN: Cloudflare.RateLimit("THROTTLE_SIGN_IN", {
+        SIGN_IN_LIMIT: Cloudflare.RateLimit("SIGN_IN_LIMIT", {
           namespaceId: 1201,
           simple: { limit: 10, period: 60 },
         }),
-        THROTTLE_REGISTER: Cloudflare.RateLimit("THROTTLE_REGISTER", {
+        REGISTER_LIMIT: Cloudflare.RateLimit("REGISTER_LIMIT", {
           namespaceId: 1202,
           simple: { limit: 5, period: 60 },
         }),
-        THROTTLE_CHAT: Cloudflare.RateLimit("THROTTLE_CHAT", { namespaceId: 1203, simple: { limit: 20, period: 60 } }),
+        CHAT_LIMIT: Cloudflare.RateLimit("CHAT_LIMIT", { namespaceId: 1203, simple: { limit: 20, period: 60 } }),
         PARSE_LIMIT: Cloudflare.RateLimit("PARSE_LIMIT", { namespaceId: 1204, simple: { limit: 10, period: 60 } }),
         QUERY_LIMIT: Cloudflare.RateLimit("QUERY_LIMIT", { namespaceId: 1205, simple: { limit: 120, period: 60 } }),
 

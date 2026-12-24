@@ -26,12 +26,12 @@ function limiter(allowed: number): Limiter & { keys: string[] } {
 
 function environment(allowed = 2) {
   return {
-    THROTTLE_SIGN_IN: limiter(allowed),
-    THROTTLE_REGISTER: limiter(allowed),
-    THROTTLE_CHAT: limiter(allowed),
+    SIGN_IN_LIMIT: limiter(allowed),
+    REGISTER_LIMIT: limiter(allowed),
+    CHAT_LIMIT: limiter(allowed),
     PARSE_LIMIT: limiter(allowed),
     QUERY_LIMIT: limiter(allowed),
-    TURNSTILE_SECRET: "turnstile-secret",
+    TURNSTILE_SECRET_KEY: "turnstile-secret",
     SECRET_KEY: SECRET,
   } satisfies ProtectionEnv;
 }
@@ -82,7 +82,7 @@ test("sign-in is limited per client address and answers 429", async () => {
   expect(limited?.headers.get("Retry-After")).toBe("60");
   // Another address has its own count.
   expect(await attempt("203.0.113.8")).toBeUndefined();
-  expect(env.THROTTLE_SIGN_IN.keys).toEqual(["203.0.113.7", "203.0.113.7", "203.0.113.7", "203.0.113.8"]);
+  expect(env.SIGN_IN_LIMIT.keys).toEqual(["203.0.113.7", "203.0.113.7", "203.0.113.7", "203.0.113.8"]);
 });
 
 test("registration needs a valid Turnstile token before it reaches the container", async () => {
@@ -146,9 +146,9 @@ test("AI, parse, and query routes are limited per user", async () => {
       env,
     );
   const routes = {
-    "/logs/group-1/chat": "THROTTLE_CHAT",
-    "/logs/group-1/insights": "THROTTLE_CHAT",
-    "/logs/group-1/tables/events/summarize": "THROTTLE_CHAT",
+    "/logs/group-1/chat": "CHAT_LIMIT",
+    "/logs/group-1/insights": "CHAT_LIMIT",
+    "/logs/group-1/tables/events/summarize": "CHAT_LIMIT",
     "/logs/group-1/files/upload": "PARSE_LIMIT",
     "/logs/group-1/processes": "PARSE_LIMIT",
     "/logs/group-1/query": "QUERY_LIMIT",
@@ -170,7 +170,7 @@ test("a limiter that fails does not block the request", async () => {
       throw new Error("offline");
     },
   };
-  const env = { ...environment(), THROTTLE_SIGN_IN: failing };
+  const env = { ...environment(), SIGN_IN_LIMIT: failing };
   expect(await protectRequest(post("/auth/login", {}), "/auth/login", env)).toBeUndefined();
 });
 
@@ -221,5 +221,5 @@ test("chat is limited per signed-in user", async () => {
   await expect(limitChat(first, env)).rejects.toThrow("Too many chat requests");
   await limitChat(second, env);
   await expect(limitChat(null, env)).rejects.toThrow("Sign in");
-  expect(env.THROTTLE_CHAT.keys).toEqual(["user-1", "user-1", "user-2"]);
+  expect(env.CHAT_LIMIT.keys).toEqual(["user-1", "user-1", "user-2"]);
 });

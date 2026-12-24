@@ -29,7 +29,7 @@ Logdog turns raw log files of any format into structured, queryable tables witho
 
 - [Bun](https://bun.sh) 1.5 or newer
 - [uv](https://docs.astral.sh/uv) with Python 3.13
-- [Docker](https://docs.docker.com/get-started/get-docker) for the server container and `just secure`
+- [Docker](https://www.docker.com) for the server container and `just secure`
 - [Just](https://just.systems)
 
 ### Setup
@@ -40,7 +40,7 @@ Logdog turns raw log files of any format into structured, queryable tables witho
    just setup
    ```
 
-2. Connect Alchemy to the `logdog` project in Infisical. Without Infisical access, put your own or the owner's [secrets](docs/guides/development.md) into `.env`.
+2. Connect Alchemy to the `logdog` project in Infisical. Without Infisical access, copy `.env.template` to `.env` and fill in your own or the owner's secrets.
 
    ```sh
    bunx alchemy profile edit --add Infisical

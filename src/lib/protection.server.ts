@@ -18,12 +18,12 @@ const PARSE_PATH = /^\/logs\/[^/]+\/(files\/upload|processes)$/;
 const QUERY_PATH = /^\/logs\/[^/]+\/query$/;
 
 export type ProtectionEnv = {
-  THROTTLE_SIGN_IN: Limiter;
-  THROTTLE_REGISTER: Limiter;
-  THROTTLE_CHAT: Limiter;
+  SIGN_IN_LIMIT: Limiter;
+  REGISTER_LIMIT: Limiter;
+  CHAT_LIMIT: Limiter;
   PARSE_LIMIT: Limiter;
   QUERY_LIMIT: Limiter;
-  TURNSTILE_SECRET: string;
+  TURNSTILE_SECRET_KEY: string;
   SECRET_KEY: string;
 };
 
@@ -104,20 +104,20 @@ export async function protectRequest(
   if (request.method !== "POST") return undefined;
   const address = clientAddress(request);
   if (path === "/auth/login") {
-    return (await withinLimit(env.THROTTLE_SIGN_IN, address)) ? undefined : tooManyRequests();
+    return (await withinLimit(env.SIGN_IN_LIMIT, address)) ? undefined : tooManyRequests();
   }
   if (path === "/auth/register") {
-    if (!(await withinLimit(env.THROTTLE_REGISTER, address))) return tooManyRequests();
+    if (!(await withinLimit(env.REGISTER_LIMIT, address))) return tooManyRequests();
     // A clone keeps the original body for the container.
     const token = await request
       .clone()
       .json()
       .then((body) => (body as { turnstile_token?: unknown } | null)?.turnstile_token)
       .catch(() => undefined);
-    return verifyTurnstile(token, address, env.TURNSTILE_SECRET, fetcher);
+    return verifyTurnstile(token, address, env.TURNSTILE_SECRET_KEY, fetcher);
   }
   const limiter = AI_PATH.test(path)
-    ? env.THROTTLE_CHAT
+    ? env.CHAT_LIMIT
     : PARSE_PATH.test(path)
       ? env.PARSE_LIMIT
       : QUERY_PATH.test(path)
@@ -168,7 +168,7 @@ export async function accessTokenUser(token: string | null | undefined, secret: 
 export async function limitChat(accessToken: string | null, env: ProtectionEnv) {
   const user = await accessTokenUser(accessToken, env.SECRET_KEY);
   if (!user) throw new Error("Sign in to use the chat.");
-  if (!(await withinLimit(env.THROTTLE_CHAT, user))) {
+  if (!(await withinLimit(env.CHAT_LIMIT, user))) {
     throw new Error("Too many chat requests. Try again in a minute.");
   }
 }

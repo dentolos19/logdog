@@ -1,6 +1,6 @@
 # Local Development
 
-`just start` runs the Worker, both D1 databases, R2, and the server container on this machine and creates nothing in Cloudflare. It reads secrets from Infisical's `dev` environment, or from `.env` when one exists, which then needs `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, and `SECRET_KEY`. Delete `.alchemy/` to start again with empty databases.
+`just start` runs the Worker, both D1 databases, R2, and the server container on this machine and creates nothing in Cloudflare. It reads secrets from Infisical's `dev` environment, or from `.env` when one exists. [`.env.template`](../../.env.template) lists them. Delete `.alchemy/` to start again with empty databases.
 
 The Python server runs only from its image. After changing Python code or [`pyproject.toml`](../../pyproject.toml), restart `just start` to rebuild it; hot reload keeps the old image running.
 
