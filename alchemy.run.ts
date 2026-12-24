@@ -47,11 +47,11 @@ export const Database = Effect.gen(function* () {
   return yield* Cloudflare.D1.Database("Database", { name: name(), migrations: "./migrations" });
 }).pipe(protectProduction);
 
-/** The parsed tables from before decision 0012. Nothing reads them; delete this once their copy is confirmed. */
+/** The parsed tables from before decision 0012, unprotected so the next deployment can delete them. */
 export const OldMegabase = Effect.gen(function* () {
   const name = yield* names;
   return yield* Cloudflare.D1.Database("Megabase", { name: name("megabase") });
-}).pipe(protectProduction);
+});
 
 /** The uploaded log files. */
 export const Bucket = Effect.gen(function* () {
