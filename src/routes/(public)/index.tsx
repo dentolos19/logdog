@@ -3,10 +3,12 @@ import { ArrowRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "#/components/ui/button";
+import { homeHead } from "#/lib/seo";
 import { SampleDemo } from "#/routes/(public)/-components/sample-demo";
 
 export const Route = createFileRoute("/(public)/")({
   component: LandingPage,
+  head: homeHead,
 });
 
 const SECTIONS = [

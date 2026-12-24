@@ -52,6 +52,7 @@ import {
   type LogProcess,
   updateLogGroup,
 } from "#/lib/logs";
+import { pageHead } from "#/lib/seo";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
 import { ChatbotTab } from "#/routes/(platform)/logs/-components/chatbot-tab";
 import { getGroupNameError } from "#/routes/(platform)/logs/-components/group-name";
@@ -81,8 +82,8 @@ export const Route = createFileRoute("/(platform)/logs/$id/")({
       tab: z.enum(logGroupTabs).optional(),
     })
     .catch({}),
-  head: () => ({ meta: [{ title: "Log Group - Logdog" }] }),
   component: LogGroupPage,
+  head: () => pageHead("Log Group"),
 });
 
 function LogGroupPage() {

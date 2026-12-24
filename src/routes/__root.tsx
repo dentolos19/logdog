@@ -3,6 +3,7 @@ import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import AppProvider from "#/components/app-provider";
 import ConceptNotice from "#/components/concept-notice";
 import { ScrollArea } from "#/components/ui/scroll-area";
+import { siteLinks, siteMeta } from "#/lib/seo";
 
 import appCss from "../styles.css?url";
 
@@ -16,29 +17,14 @@ export const Route = createRootRoute({
         name: "viewport",
         content: "width=device-width, initial-scale=1",
       },
-      {
-        title: "Logdog",
-      },
-      {
-        name: "description",
-        content: "Logdog turns raw log files of any format into structured, queryable tables you can explore with AI.",
-      },
+      ...siteMeta,
       {
         name: "theme-color",
         content: "#141414",
       },
     ],
     links: [
-      {
-        rel: "icon",
-        href: "/icon.png",
-        media: "(prefers-color-scheme: light)",
-      },
-      {
-        rel: "icon",
-        href: "/icon-dark.png",
-        media: "(prefers-color-scheme: dark)",
-      },
+      ...siteLinks,
       {
         rel: "stylesheet",
         href: appCss,

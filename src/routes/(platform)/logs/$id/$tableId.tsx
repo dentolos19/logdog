@@ -53,6 +53,7 @@ import {
   type LogProcess,
   type TableSummaryResponse,
 } from "#/lib/logs";
+import { pageHead } from "#/lib/seo";
 import { asRecord, cn } from "#/lib/utils";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
 import { InsightList } from "#/routes/(platform)/logs/-components/insight-list";
@@ -70,8 +71,8 @@ import {
 const FILTER_LABEL_CLASS_NAME = "flex-col items-start gap-1.5 text-xs font-normal text-muted-foreground";
 
 export const Route = createFileRoute("/(platform)/logs/$id/$tableId")({
-  head: () => ({ meta: [{ title: "Table - Logdog" }] }),
   component: LogTablePage,
+  head: () => pageHead("Table"),
 });
 
 function LogTablePage() {

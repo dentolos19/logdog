@@ -6,6 +6,7 @@ import { Button } from "#/components/ui/button";
 import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from "#/components/ui/field";
 import { Input } from "#/components/ui/input";
 import { Spinner } from "#/components/ui/spinner";
+import { pageHead } from "#/lib/seo";
 import { AuthShell } from "#/routes/(public)/auth/-components/auth-shell";
 import { getEmailError } from "#/routes/(public)/auth/-components/email";
 import { authSearchSchema } from "#/routes/(public)/auth/-components/return-path";
@@ -14,8 +15,8 @@ type FormError = { field?: "email" | "password"; message: string };
 
 export const Route = createFileRoute("/(public)/auth/")({
   validateSearch: authSearchSchema,
-  head: () => ({ meta: [{ title: "Sign In - Logdog" }] }),
   component: LoginPage,
+  head: () => pageHead("Sign In"),
 });
 
 function LoginPage() {

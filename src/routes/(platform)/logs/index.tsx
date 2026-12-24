@@ -20,6 +20,7 @@ import { Input } from "#/components/ui/input";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Spinner } from "#/components/ui/spinner";
 import { createLogGroup, listLogGroups, type LogGroup } from "#/lib/logs";
+import { pageHead } from "#/lib/seo";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
 import { getGroupNameError } from "#/routes/(platform)/logs/-components/group-name";
 import { plural } from "#/routes/(platform)/logs/-components/table-summaries";
@@ -27,8 +28,8 @@ import { plural } from "#/routes/(platform)/logs/-components/table-summaries";
 export const Route = createFileRoute("/(platform)/logs/")({
   // `create` opens the form for a new group.
   validateSearch: z.object({ create: z.literal(true).optional().catch(undefined) }),
-  head: () => ({ meta: [{ title: "Logs - Logdog" }] }),
   component: LogsPage,
+  head: () => pageHead("Logs"),
 });
 
 function LogsPage() {

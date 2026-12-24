@@ -7,6 +7,7 @@ import { Button } from "#/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
 import { Skeleton } from "#/components/ui/skeleton";
 import { type DashboardGroup, type DashboardStats, getDashboardStats } from "#/lib/logs";
+import { pageHead } from "#/lib/seo";
 import { cn } from "#/lib/utils";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
 import { StatStrip } from "#/routes/(platform)/-components/stat-strip";
@@ -14,8 +15,8 @@ import { FailedFiles, RecentFiles, RecentGroups } from "#/routes/(platform)/dash
 import { BarList } from "#/routes/(platform)/dashboard/-components/bar-list";
 
 export const Route = createFileRoute("/(platform)/dashboard/")({
-  head: () => ({ meta: [{ title: "Dashboard - Logdog" }] }),
   component: DashboardPage,
+  head: () => pageHead("Dashboard"),
 });
 
 function DashboardPage() {
