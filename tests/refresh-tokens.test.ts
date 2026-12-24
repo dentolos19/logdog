@@ -1,6 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { $fetch, createTokenRefresher, ensureFreshSession, getSessionVersion, logout } from "../src/lib/auth";
+import {
+  $fetch,
+  createTokenRefresher,
+  ensureFreshSession,
+  getSessionVersion,
+  logout,
+  onSessionEnd,
+} from "../src/lib/auth";
 
 const globals = ["document", "window", "navigator", "fetch"] as const;
 const originalDescriptors = new Map(globals.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -214,4 +221,32 @@ test("tokens written by an earlier release still count as a session", async () =
   jar.cookie = "logdog-session=; max-age=0";
   jar.cookie = "logdog-refresh-token=readable";
   expect(getSessionVersion()).toBe("readable");
+});
+
+test("the app hears about a session the server no longer accepts, and stops listening", async () => {
+  browser(lockManager());
+  serve(() => new Response("expired", { status: 401 }));
+  let ended = 0;
+  const stop = onSessionEnd(() => {
+    ended += 1;
+  });
+  await expect($fetch("/logs")).rejects.toThrow("Your session ended");
+  expect(ended).toBe(1);
+  expect((await $fetch("/logs")).status).toBe(401);
+  expect(ended).toBe(2);
+  stop();
+  await $fetch("/logs");
+  expect(ended).toBe(2);
+});
+
+test("a server error during the refresh does not end the session", async () => {
+  browser(lockManager());
+  serve((path) => new Response("", { status: path.endsWith("/auth/refresh") ? 503 : 401 }));
+  let ended = false;
+  const stop = onSessionEnd(() => {
+    ended = true;
+  });
+  await expect($fetch("/logs")).rejects.toThrow("Something went wrong");
+  expect(ended).toBe(false);
+  stop();
 });

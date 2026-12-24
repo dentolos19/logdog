@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 
 import { useAuth } from "#/components/auth-provider";
@@ -7,16 +7,19 @@ import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from "#/compo
 import { Input } from "#/components/ui/input";
 import { Spinner } from "#/components/ui/spinner";
 import { AuthShell } from "#/routes/(public)/auth/-components/auth-shell";
+import { authSearchSchema } from "#/routes/(public)/auth/-components/return-path";
 
 type FormError = { field?: "email" | "password"; message: string };
 
 export const Route = createFileRoute("/(public)/auth/")({
+  validateSearch: authSearchSchema,
   head: () => ({ meta: [{ title: "Sign In - Logdog" }] }),
   component: LoginPage,
 });
 
 function LoginPage() {
-  const navigate = useNavigate();
+  const { history } = useRouter();
+  const { ended, from } = Route.useSearch();
   const { signIn, isAuthenticated, isLoading } = useAuth();
 
   const [email, setEmail] = useState("");
@@ -40,9 +43,9 @@ function LoginPage() {
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      void navigate({ to: "/dashboard" });
+      history.replace(from ?? "/dashboard");
     }
-  }, [isAuthenticated, isLoading, navigate]);
+  }, [from, history, isAuthenticated, isLoading]);
 
   if (isLoading || isAuthenticated) {
     return (
@@ -67,7 +70,6 @@ function LoginPage() {
     setIsSubmitting(true);
     try {
       await signIn(email.trim(), password);
-      await navigate({ to: "/dashboard" });
     } catch (error) {
       setError({ message: error instanceof Error ? error.message : "Something went wrong. Please try again." });
     } finally {
@@ -77,7 +79,11 @@ function LoginPage() {
 
   return (
     <AuthShell
-      description={"Enter your credentials to access your account."}
+      description={
+        ended
+          ? "Your session ended. Sign in to pick up where you left off."
+          : "Enter your credentials to access your account."
+      }
       footer={
         <>
           Don't have an account?
@@ -85,6 +91,7 @@ function LoginPage() {
             className={
               "rounded-sm text-foreground underline underline-offset-4 outline-none hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/50"
             }
+            search={{ from }}
             to={"/auth/new"}
           >
             Sign Up

@@ -1,4 +1,4 @@
-import { createFileRoute, Link, Outlet, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useNavigate, useRouter } from "@tanstack/react-router";
 import { Fragment, useEffect, useMemo } from "react";
 
 import { useAuth } from "#/components/auth-provider";
@@ -24,13 +24,19 @@ export const Route = createFileRoute("/(platform)")({
 
 function PlatformRoute() {
   const navigate = useNavigate();
-  const { user, isLoading } = useAuth();
+  const router = useRouter();
+  const { user, sessionEnd, isLoading } = useAuth();
 
   useEffect(() => {
     if (!isLoading && user === null) {
-      void navigate({ to: "/auth" });
+      // Signing in again leads back to this page, unless the user left on purpose.
+      const search =
+        sessionEnd === "signed-out"
+          ? {}
+          : { ended: sessionEnd === "expired" ? (true as const) : undefined, from: router.state.location.href };
+      void navigate({ replace: true, search, to: "/auth" });
     }
-  }, [isLoading, navigate, user]);
+  }, [isLoading, navigate, router, sessionEnd, user]);
 
   if (isLoading || user === null) return <Loading />;
 

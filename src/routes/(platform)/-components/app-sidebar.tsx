@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { ChevronUpIcon, LayoutDashboardIcon, LogOutIcon, ScrollTextIcon } from "lucide-react";
 
 import { useAuth } from "#/components/auth-provider";
@@ -32,14 +32,9 @@ const navigation = [
 export function AppSidebar() {
   const { state, setOpenMobile } = useSidebar();
   const location = useLocation();
-  const navigate = useNavigate();
   const { user, signOut } = useAuth();
 
   const avatarInitials = (user?.email ?? "?").slice(0, 2).toUpperCase();
-
-  const onSignOut = async () => {
-    if (await signOut()) await navigate({ to: "/auth" });
-  };
 
   return (
     <Sidebar collapsible={"icon"}>
@@ -87,7 +82,7 @@ export function AppSidebar() {
               <DropdownMenuContent align={"start"} side={"top"}>
                 <DropdownMenuLabel className={"truncate"}>{user?.email}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => void onSignOut()} variant={"destructive"}>
+                <DropdownMenuItem onClick={() => void signOut()} variant={"destructive"}>
                   <LogOutIcon />
                   Sign Out
                 </DropdownMenuItem>

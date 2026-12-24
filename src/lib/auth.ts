@@ -41,6 +41,23 @@ export function clearSession() {
   }
 }
 
+const sessionEndListeners = new Set<() => void>();
+
+/** Calls `listener` when the server stops accepting this browser's session. Returns the way to stop listening. */
+export function onSessionEnd(listener: () => void) {
+  sessionEndListeners.add(listener);
+  return () => {
+    sessionEndListeners.delete(listener);
+  };
+}
+
+/** Tells the app when nobody is signed in anymore, and reports whether that is so. */
+function checkSessionEnd() {
+  if (getSessionVersion() !== null) return false;
+  for (const listener of sessionEndListeners) listener();
+  return true;
+}
+
 /** A failed API call. The server writes `detail` for the user; anything else is replaced with a general message. */
 export class ApiError extends Error {
   constructor(
@@ -150,7 +167,9 @@ export const refreshTokens = createTokenRefresher();
 export async function ensureFreshSession() {
   if (getSessionVersion() === null || readCookie(cookies(), FRESH_COOKIE) !== null) return;
   // The request itself reports a session that could not be renewed.
-  await refreshTokens().catch(() => {});
+  await refreshTokens().catch(() => {
+    checkSessionEnd();
+  });
 }
 
 export function logout() {
@@ -167,6 +186,8 @@ export async function getMe() {
   return parseJsonResponse<User>(response);
 }
 
+const SESSION_ENDED = "Your session ended. Sign in to continue.";
+
 async function send(path: string, init?: RequestInit) {
   try {
     return await fetch(`/api${path}`, init);
@@ -180,10 +201,14 @@ export const $fetch = async (path: string, init?: RequestInit) => {
   const version = getSessionVersion();
   const response = await send(path, init);
 
-  if (response.status !== 401 || path.startsWith("/auth/") || getSessionVersion() === null) {
-    return response;
-  }
+  if (response.status !== 401 || path.startsWith("/auth/")) return response;
+  if (checkSessionEnd()) return response;
 
-  await refreshTokens(version ?? undefined);
+  try {
+    await refreshTokens(version ?? undefined);
+  } catch (error) {
+    if (checkSessionEnd()) throw new ApiError(SESSION_ENDED, 401);
+    throw error;
+  }
   return send(path, init);
 };
