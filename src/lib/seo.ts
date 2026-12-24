@@ -26,8 +26,10 @@ export const siteMeta = [
 ];
 
 export const siteLinks = [
-  { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
+  // Holds sizes up to 48 px, but saying 32 keeps Chrome from picking it over the SVG.
+  { rel: "icon", href: "/favicon.ico", sizes: "32x32" },
   { rel: "icon", type: "image/png", sizes: "192x192", href: "/icon-192.png" },
+  { rel: "icon", type: "image/svg+xml", href: "/icon.svg" },
   { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
   { rel: "manifest", href: "/site.webmanifest" },
 ];

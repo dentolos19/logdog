@@ -97,7 +97,7 @@ function LandingPage() {
   return (
     <div className={"min-h-dvh overflow-x-hidden"}>
       <header className={"mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 md:px-6"}>
-        <img alt={"Logdog"} className={"h-9 w-auto sm:h-11"} src={"/logo-dark.png"} />
+        <img alt={"Logdog"} className={"h-7 w-auto sm:h-8"} src={"/logo.svg"} />
 
         <nav aria-label={"Sections"} className={"hidden items-center gap-7 text-sm text-muted-foreground md:flex"}>
           {SECTIONS.map(({ href, label }) => (
@@ -236,7 +236,7 @@ function LandingPage() {
           "mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between md:px-6"
         }
       >
-        <img alt={"Logdog"} className={"h-9 w-auto self-start"} src={"/logo-dark.png"} />
+        <img alt={"Logdog"} className={"h-7 w-auto self-start"} src={"/logo.svg"} />
         <p className={"max-md:order-last"}>© 2026 Dennise Catolos. All logs welcome.</p>
         <nav
           aria-label={"Footer"}

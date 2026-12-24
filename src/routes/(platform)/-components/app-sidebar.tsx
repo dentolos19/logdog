@@ -40,9 +40,9 @@ export function AppSidebar() {
     <Sidebar collapsible={"icon"}>
       <SidebarHeader className={"h-12 shrink-0 items-center justify-center border-b p-0"}>
         {state === "collapsed" ? (
-          <img alt={"Logdog"} className={"h-6 w-auto"} src={"/icon-dark.png"} />
+          <img alt={"Logdog"} className={"h-6 w-auto"} src={"/mark.svg"} />
         ) : (
-          <img alt={"Logdog"} className={"h-8 w-auto"} src={"/logo-dark.png"} />
+          <img alt={"Logdog"} className={"h-6 w-auto"} src={"/logo.svg"} />
         )}
       </SidebarHeader>
 

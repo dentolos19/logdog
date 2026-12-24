@@ -19,7 +19,7 @@ export function AuthShell({ title, description, footer, children }: AuthShellPro
       }
     >
       <Link className={"rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"} to={"/"}>
-        <img alt={"Logdog Home"} className={"h-11 w-auto"} src={"/logo-dark.png"} />
+        <img alt={"Logdog Home"} className={"h-8 w-auto"} src={"/logo.svg"} />
       </Link>
       <Card className={"w-full max-w-sm"}>
         <CardHeader>
