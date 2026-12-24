@@ -147,12 +147,12 @@ export default Alchemy.Stack(
               environment: stage === productionStage ? "prod" : "dev",
             }),
           ],
-    // `alchemy dev` keeps its state on this machine; deployed stages share one store in Cloudflare, a Durable
-    // Object Worker named after the app, with secrets in state encrypted by `ALCHEMY_PASSWORD`.
+    // `alchemy dev` keeps its state on this machine; deployed stages use the store that every project
+    // shares, which the Denizen repository provisions, with secrets in state encrypted by `ALCHEMY_PASSWORD`.
     state:
       process.env.ALCHEMY_DEV === "true"
         ? Alchemy.localState()
-        : Cloudflare.state({ workerName: `${workerName}-state` }).pipe(
+        : Cloudflare.state({ workerName: "denizen-state", domain: "state.dennise.me" }).pipe(
             Layer.provide(Layer.orDie(passphraseEncryption({ passphrase: Config.Redacted("ALCHEMY_PASSWORD") }))),
           ),
   },
