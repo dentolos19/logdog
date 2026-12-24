@@ -62,7 +62,7 @@ MAX_AI_FAILURES = 3
 # Nested JSON objects deeper than this stay inside their parent's column.
 MAX_JSON_DEPTH = 8
 
-# ── Generic record normalization (CSV-aware) ───────────────────────────
+# Generic record normalization (CSV-aware)
 
 CSV_DELIMITERS = ",\t|;"
 # Python stops at 128 KB per field by default, and one stack trace can be longer. A table row holds up to 1.9 MB.
@@ -351,7 +351,7 @@ def normalize_records(
     if xml_records is not None:
         return xml_records
 
-    # ── Fallback: try blank-line-separated multiline grouping first ──
+    # Fallback: try blank-line-separated multiline grouping first
     groups = _split_blank_line_groups(content)
 
     # Check if the file looks like multiline records separated by blank lines.
@@ -380,7 +380,7 @@ def normalize_records(
             )
         return records
 
-    # ── Fallback: per-physical-line (default for single-line logs) ──
+    # Fallback: per-physical-line (default for single-line logs)
     records = []
     for idx, line in enumerate(content.splitlines()):
         stripped = line.strip()
@@ -409,7 +409,7 @@ def _reconstruct_csv_row(dialect: type[csv.Dialect], row: dict[str, str]) -> str
         return str(row)
 
 
-# ── XML record normalization ────────────────────────────────────────────
+# XML record normalization
 
 _XML_ROW_GRAIN_MIN_COUNT = 2
 """Minimum number of repeated siblings to be considered a row grain."""
@@ -432,17 +432,17 @@ def _normalize_xml_records(content: str, filename: str) -> list[dict[str, Any]] 
     except ET.ParseError:
         return None
 
-    # ── 1. Find the row-grain element
+    # Find the row-grain element
     grain_tag, grain_parent = _find_xml_row_grain(root)
     if grain_tag is None or grain_parent is None:
         # No repeated element found — emit a single flattened record
         return _flatten_xml_document(root, filename)
 
-    # ── 2. Collect context fields: singleton text values from ancestors
+    # Collect context fields: singleton text values from ancestors
     context: dict[str, Any] = {}
     _collect_xml_context_from_root(root, grain_tag, grain_parent, context)
 
-    # ── 3. Build one record per grain instance
+    # Build one record per grain instance
     records: list[dict[str, Any]] = []
     for idx, grain_el in enumerate(grain_parent.findall(grain_tag)):
         record: dict[str, Any] = {
@@ -646,7 +646,7 @@ def _parse_json_message(message: str) -> dict[str, Any]:
     return _flatten_json_object(data) if isinstance(data, dict) else {}
 
 
-# ── Shared helpers ──────────────────────────────────────────────────────
+# Shared helpers
 
 
 def _collect_columns(row: dict[str, Any], columns: dict[str, set[Any]]) -> None:
@@ -682,7 +682,7 @@ def _build_columns(columns: dict[str, set[Any]]) -> list[ColumnDefinition]:
     ]
 
 
-# ── Embedded content enrichment (cross-format) ──────────────────────────
+# Embedded content enrichment (cross-format)
 
 
 def _flatten_json_object(
@@ -982,7 +982,7 @@ def _merge_enriched_fields(
         row["message_raw"] = original_message
 
 
-# ── Sparsity control ────────────────────────────────────────────────
+# Sparsity control
 
 SPARSITY_THRESHOLD = 0.6  # columns with >60% null are demoted to attributes
 # D1 allows 100 columns; the last one is left for a renamed `id` column.
@@ -1085,7 +1085,7 @@ def _apply_sparsity_control(rows: list[dict[str, Any]]) -> list[ColumnDefinition
     if not rows:
         return _build_columns({})
 
-    # ── Promote common fields from extra before density computation ────
+    # Promote common fields from extra before density computation
     for row in rows:
         _promote_common_fields_from_extra(row)
 
@@ -1144,7 +1144,7 @@ def _apply_sparsity_control(rows: list[dict[str, Any]]) -> list[ColumnDefinition
     return columns
 
 
-# ── Confidence scoring helpers ─────────────────────────────────────────
+# Confidence scoring helpers
 
 
 CONFIDENCE_FORMULA_VERSION = "parser-v1"
@@ -1359,7 +1359,7 @@ def _ai_batches(
         yield batch
 
 
-# ── AI / Universal Parser ──────────────────────────────────────────────
+# AI / Universal Parser
 
 
 def _record_row(record: dict[str, Any]) -> dict[str, Any]:
@@ -1403,7 +1403,7 @@ class UniversalAIParser:
         warnings: list[str] = []
         diag = AiExtractionDiagnostics(prompt_version=AI_PARSER_PROMPT_VERSION)
 
-        # ── 1. Normalize records (CSV-aware) ────────────────────────
+        # Normalize records (CSV-aware)
         all_records = normalize_records(file_input.content, filename=filename)
         # The file's own fields can have these names, and the AI's rows are matched by index.
         for index, record in enumerate(all_records):
@@ -1424,7 +1424,7 @@ class UniversalAIParser:
                 diagnostics={"reason": reason, "skip_table": True},
             )
 
-        # ── 2. Parse embedded JSON payloads ─────────────────────────
+        # Parse embedded JSON payloads
         json_enriched_count = 0
         for record in all_records:
             payload = _parse_json_message(record["message"])
@@ -1434,7 +1434,7 @@ class UniversalAIParser:
                         record[k] = v
                 json_enriched_count += 1
 
-        # ── 3. Schema discovery (try AI, fall back to dynamic) ──────
+        # Schema discovery (try AI, fall back to dynamic)
         llm = LlmEngine()
         # Sample records for the prompt, with limited size
         sample_records = [
@@ -1457,7 +1457,7 @@ class UniversalAIParser:
             diag.fallback_reason = "schema_unavailable"
             columns_plan = []
 
-        # ── 4. AI extraction from records ───────────────────────────
+        # AI extraction from records
         batch_count = 0
         successful_batch_count = 0
         failed_batch_count = 0
@@ -1524,10 +1524,10 @@ class UniversalAIParser:
             all_rows.extend(map(_record_row, all_records))
             rows_from_fallback = len(all_rows)
 
-        # ── 5. Apply sparsity control ───────────────────────────────
+        # Apply sparsity control
         columns = _apply_sparsity_control(all_rows)
 
-        # ── 6. Group rows by extra similarity ───────────────────────
+        # Group rows by extra similarity
         all_rows = group_rows_by_extra(all_rows)
 
         llm_average_confidence = (
@@ -1573,7 +1573,7 @@ class UniversalAIParser:
         )
 
 
-# ── Raw Ingest Fallback Parser ─────────────────────────────────────────
+# Raw Ingest Fallback Parser
 
 
 class RawIngestFallbackParser:
@@ -1662,7 +1662,7 @@ class RawIngestFallbackParser:
         )
 
 
-# ── Binary File Parser ──────────────────────────────────────────────────
+# Binary File Parser
 
 
 class BinaryFileParser:

@@ -4,10 +4,10 @@ import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { useAuth } from "#/components/auth-provider";
 import { Turnstile } from "#/components/turnstile";
 import { Button } from "#/components/ui/button";
-import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from "#/components/ui/field";
-import { Input } from "#/components/ui/input";
+import { FieldError, FieldGroup } from "#/components/ui/field";
 import { Spinner } from "#/components/ui/spinner";
 import { pageHead } from "#/lib/seo";
+import { AuthField } from "#/routes/(public)/auth/-components/auth-field";
 import { AuthShell } from "#/routes/(public)/auth/-components/auth-shell";
 import { getEmailError } from "#/routes/(public)/auth/-components/email";
 import { authSearchSchema } from "#/routes/(public)/auth/-components/return-path";
@@ -110,56 +110,36 @@ function RegisterPage() {
     >
       <form className={"flex flex-col gap-4"} noValidate onSubmit={onSubmit}>
         <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor={"email"}>Email</FieldLabel>
-            <FieldContent>
-              <Input
-                autoComplete={"email"}
-                aria-describedby={error?.field === "email" ? "email-error" : undefined}
-                aria-invalid={error?.field === "email"}
-                id={"email"}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder={"you@example.com"}
-                type={"email"}
-                value={email}
-              />
-              {error?.field === "email" && <FieldError id={"email-error"}>{error.message}</FieldError>}
-            </FieldContent>
-          </Field>
+          <AuthField
+            autoComplete={"email"}
+            error={error?.field === "email" ? error.message : undefined}
+            id={"email"}
+            label={"Email"}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder={"you@example.com"}
+            type={"email"}
+            value={email}
+          />
 
-          <Field>
-            <FieldLabel htmlFor={"password"}>Password</FieldLabel>
-            <FieldContent>
-              <Input
-                autoComplete={"new-password"}
-                aria-describedby={error?.field === "password" ? "password-error" : undefined}
-                aria-invalid={error?.field === "password"}
-                id={"password"}
-                onChange={(event) => setPassword(event.target.value)}
-                type={"password"}
-                value={password}
-              />
-              {error?.field === "password" && <FieldError id={"password-error"}>{error.message}</FieldError>}
-            </FieldContent>
-          </Field>
+          <AuthField
+            autoComplete={"new-password"}
+            error={error?.field === "password" ? error.message : undefined}
+            id={"password"}
+            label={"Password"}
+            onChange={(event) => setPassword(event.target.value)}
+            type={"password"}
+            value={password}
+          />
 
-          <Field>
-            <FieldLabel htmlFor={"confirm-password"}>Confirm Password</FieldLabel>
-            <FieldContent>
-              <Input
-                autoComplete={"new-password"}
-                aria-describedby={error?.field === "confirm-password" ? "confirm-password-error" : undefined}
-                aria-invalid={error?.field === "confirm-password"}
-                id={"confirm-password"}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                type={"password"}
-                value={confirmPassword}
-              />
-              {error?.field === "confirm-password" && (
-                <FieldError id={"confirm-password-error"}>{error.message}</FieldError>
-              )}
-            </FieldContent>
-          </Field>
+          <AuthField
+            autoComplete={"new-password"}
+            error={error?.field === "confirm-password" ? error.message : undefined}
+            id={"confirm-password"}
+            label={"Confirm Password"}
+            onChange={(event) => setConfirmPassword(event.target.value)}
+            type={"password"}
+            value={confirmPassword}
+          />
 
           <Turnstile key={challenge} onToken={setTurnstileToken} />
 
