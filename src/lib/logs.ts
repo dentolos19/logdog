@@ -296,14 +296,6 @@ export async function downloadFilteredTable(groupId: string, tableName: string, 
   return response.blob();
 }
 
-export async function deleteLogFile(groupId: string, fileId: string) {
-  const response = await $fetch(`/logs/${groupId}/files/${fileId}`, {
-    method: "DELETE",
-  });
-
-  return parseJsonResponse<MessageResponse>(response);
-}
-
 export async function listLogProcesses(groupId: string) {
   const response = await $fetch(`/logs/${groupId}/processes`);
   return parseJsonResponse<LogProcess[]>(response);

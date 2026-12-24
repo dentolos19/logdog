@@ -32,7 +32,7 @@ class ArchiveTests(unittest.TestCase):
                 filename="events.csv", content="message,count\nstarted,1\nfinished,2\n"
             )
         ]
-        classification = LogPreprocessorService(use_llm=False).classify(files)
+        classification = LogPreprocessorService().classify(files)
         with patch(
             "parsers.llm.LlmEngine.discover_schema_from_records", return_value=None
         ):
@@ -57,7 +57,7 @@ class ArchiveTests(unittest.TestCase):
             "parsers.llm.LlmEngine.discover_schema_from_records", return_value=None
         ):
             result = UniversalAIParser().parse(
-                files, LogPreprocessorService(use_llm=False).classify(files)
+                files, LogPreprocessorService().classify(files)
             )
         rows = []
         for row in next(iter(result.records.values())):
@@ -80,7 +80,7 @@ class ArchiveTests(unittest.TestCase):
             "parsers.llm.LlmEngine.discover_schema_from_records", return_value=None
         ):
             result = UniversalAIParser().parse(
-                files, LogPreprocessorService(use_llm=False).classify(files)
+                files, LogPreprocessorService().classify(files)
             )
         columns = [column.name for column in result.table_definitions[0].columns]
         self.assertEqual(

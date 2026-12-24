@@ -253,25 +253,12 @@ class LogPreprocessorService:
     """Generic file profiler — no format-specific detection.
 
     Every file is classified as ``ai_universal`` format and routed to
-    the AI-driven parser.  Heuristic format detection and LLM-based
-    classification have been removed; the AI parser handles all formats.
+    the AI-driven parser, which handles all formats.
 
     Classification confidence is computed deterministically from observable
     file signals (timestamp presence, JSON parseability, structure ratio, etc.)
     rather than using placeholders.
     """
-
-    def __init__(
-        self,
-        table_name: str = "logs",
-        use_llm: bool = True,
-        profile_name: str | None = None,
-        schema_cache: Any = None,
-        few_shot_store: Any = None,
-    ) -> None:
-        self.table_name = table_name
-        self.use_llm = use_llm
-        self.profile_name = (profile_name or "default").strip() or "default"
 
     def classify(self, files: list[FileInput]) -> ClassificationResult:
         """Classify all files as universal AI-parsable or binary format.
@@ -405,14 +392,6 @@ class LogPreprocessorService:
             confidence=confidence,
             diagnostics=diagnostics,
         )
-
-    def classify_with_llm(self, files: list[FileInput]) -> ClassificationResult:
-        """Compatibility alias — delegates to *classify()*.
-
-        LLM-assisted format classification has been removed in favor of
-        the universal AI parser which handles format detection internally.
-        """
-        return self.classify(files)
 
     @staticmethod
     def _compute_confidence(classifications: list[FileClassification]) -> float:

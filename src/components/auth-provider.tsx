@@ -30,7 +30,6 @@ type AuthContextValue = {
   signUp: (email: string, password: string, turnstileToken: string) => Promise<void>;
   /** Resolves to whether the user is signed out. */
   signOut: () => Promise<boolean>;
-  refreshSession: () => Promise<AuthUser | null>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -132,7 +131,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signIn,
         signUp,
         signOut,
-        refreshSession,
       }}
     >
       {children}

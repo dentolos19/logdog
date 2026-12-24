@@ -19,7 +19,7 @@ from parsers.preprocessor import FileInput, LogPreprocessorService
 
 def parse(content, name="a.log", parser=None):
     files = [FileInput(filename=name, content=content)]
-    classification = LogPreprocessorService(use_llm=False).classify(files)
+    classification = LogPreprocessorService().classify(files)
     return (parser or engine.UniversalAIParser()).parse(files, classification)
 
 

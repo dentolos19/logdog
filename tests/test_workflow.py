@@ -25,22 +25,11 @@ def run_now(process_id, group_id, file_inputs_json=None, file_ids_json=None):
     orchestrator.run_parse_job(process_id, group_id, file_inputs_json, file_ids_json)
 
 
-class OfflinePreprocessor(orchestrator.LogPreprocessorService):
-    """The preprocessor without its LLM classification, so tests never call OpenRouter."""
-
-    def __init__(self, *args, **kwargs):
-        kwargs["use_llm"] = False
-        super().__init__(*args, **kwargs)
-
-
 class WorkflowTest(unittest.TestCase):
     def setUp(self):
         fixtures.reset()
         patches = [
             mock.patch.object(logs, "enqueue_process", run_now),
-            mock.patch.object(
-                orchestrator, "LogPreprocessorService", OfflinePreprocessor
-            ),
             mock.patch.object(
                 LlmEngine, "discover_schema_from_records", return_value=None
             ),

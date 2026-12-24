@@ -1,7 +1,3 @@
-import base64
-import hashlib
-import hmac
-import json
 import os
 import threading
 import unittest
@@ -30,27 +26,6 @@ class TokenTests(unittest.TestCase):
     def setUp(self):
         fixtures.reset()
         self.database = connect()
-
-    def test_existing_hs256_format(self):
-        def encode(value):
-            return base64.urlsafe_b64encode(
-                json.dumps(value, separators=(",", ":")).encode()
-            ).rstrip(b"=")
-
-        header = encode({"alg": "HS256", "typ": "JWT"})
-        payload = encode(
-            {
-                "sub": "user-1",
-                "type": "access",
-                "exp": int(datetime.now(UTC).timestamp()) + 60,
-            }
-        )
-        body = header + b"." + payload
-        signature = base64.urlsafe_b64encode(
-            hmac.new(os.environ["SECRET_KEY"].encode(), body, hashlib.sha256).digest()
-        ).rstrip(b"=")
-        token = (body + b"." + signature).decode()
-        self.assertEqual(decode_token_payload(token, "access")["sub"], "user-1")
 
     def test_invalid_signature_and_expiration(self):
         for key, expires in (
@@ -83,44 +58,47 @@ class TokenTests(unittest.TestCase):
             decode_token_payload(token, "refresh", self.database)
 
     def test_signature_padding_cannot_bypass_revocation(self):
-        tokens = [
+        token = create_refresh_token("user-1")
+        padded = token + "="
+        self.assertEqual(
+            jwt.decode(padded, os.environ["SECRET_KEY"], algorithms=["HS256"])["sub"],
+            "user-1",
+        )
+        self.assertTrue(revoke_refresh_token(token, self.database))
+        with self.assertRaises(HTTPException):
+            decode_token_payload(padded, "refresh", self.database)
+
+    def test_tokens_without_an_id_or_expiry_are_refused(self):
+        claims = jwt.decode(
             create_refresh_token("user-1"),
-            jwt.encode(
-                {"sub": "user-1", "type": "refresh"},
+            os.environ["SECRET_KEY"],
+            algorithms=["HS256"],
+        )
+        for claim in ("jti", "exp"):
+            token = jwt.encode(
+                {key: value for key, value in claims.items() if key != claim},
                 os.environ["SECRET_KEY"],
                 algorithm="HS256",
-            ),
-        ]
-        for token in tokens:
-            padded = token + "="
-            self.assertEqual(
-                jwt.decode(padded, os.environ["SECRET_KEY"], algorithms=["HS256"])[
-                    "sub"
-                ],
-                "user-1",
             )
-            self.assertTrue(revoke_refresh_token(token, self.database))
-            with self.assertRaises(HTTPException):
-                decode_token_payload(padded, "refresh", self.database)
+            with self.assertRaises(HTTPException) as error:
+                decode_token_payload(token, "refresh", self.database)
+            self.assertEqual(error.exception.status_code, 401)
+            self.assertFalse(revoke_refresh_token(token, self.database))
 
     def test_delayed_redemption_cannot_reuse_an_expired_revocation(self):
         token = create_refresh_token("user-1")
         payload = jwt.decode(token, os.environ["SECRET_KEY"], algorithms=["HS256"])
-        self.assertTrue(_record_revocation(token, payload, self.database))
+        self.assertTrue(_record_revocation(payload, self.database))
         future = datetime.now(UTC) + timedelta(days=8)
         with patch("routes.auth.datetime") as clock:
             clock.fromtimestamp.side_effect = datetime.fromtimestamp
             clock.now.return_value = future
-            self.assertFalse(_record_revocation(token, payload, self.database))
+            self.assertFalse(_record_revocation(payload, self.database))
         with self.assertRaises(HTTPException):
             decode_token_payload(token, "refresh", self.database)
 
-    def test_legacy_refresh_and_expired_revocation_cleanup(self):
-        token = jwt.encode(
-            {"sub": "user-1", "type": "refresh"},
-            os.environ["SECRET_KEY"],
-            algorithm="HS256",
-        )
+    def test_expired_revocation_cleanup(self):
+        token = create_refresh_token("user-1")
         self.database.execute(
             "INSERT INTO revoked_refresh_tokens (token_hash, expires_at) VALUES (?,?)",
             ("0" * 64, datetime.now(UTC) - timedelta(days=1)),

@@ -69,31 +69,6 @@ class ClassificationResult(BaseModel):
 BINARY_PARSER_KEY = "binary_file"
 
 
-class ParserSupportRequest(BaseModel):
-    file_id: str | None = None
-    filename: str
-    content: str = ""
-    mime_type: str | None = None
-    is_binary: bool = False
-
-
-class ParserSupportResult(BaseModel):
-    parser_key: str
-    supported: bool
-    score: float = Field(ge=0.0, le=1.0, default=0.0)
-    reasons: list[str] = Field(default_factory=list)
-    detected_format: str | None = None
-    structural_class: StructuralClass | None = None
-
-
-class FileParserSelection(BaseModel):
-    file_id: str | None = None
-    filename: str
-    parser_key: str
-    score: float = Field(ge=0.0, le=1.0)
-    reasons: list[str] = Field(default_factory=list)
-
-
 BASELINE_COLUMNS: list[ColumnDefinition] = [
     ColumnDefinition(
         name="id",
@@ -131,8 +106,6 @@ BINARY_OVERFLOW_COLUMN: ColumnDefinition = ColumnDefinition(
     nullable=True,
     description="Raw unparsed binary bytes that could not be decoded as text.",
 )
-
-BINARY_OVERFLOW_COLUMN_NAME: str = BINARY_OVERFLOW_COLUMN.name
 
 # ── AI Parser Contracts ────────────────────────────────────────────────────
 

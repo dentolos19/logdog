@@ -31,9 +31,6 @@ from parsers.contracts import (
     ClassificationResult,
     ColumnDefinition,
     ParserPipelineResult,
-    ParserSupportRequest,
-    ParserSupportResult,
-    StructuralClass,
     TableDefinition,
     build_ddl,
     make_display_name,
@@ -1763,14 +1760,6 @@ class UniversalAIParser(ParserPipeline):
             diagnostics=diag.model_dump(),
         )
 
-    def supports(self, request: ParserSupportRequest) -> ParserSupportResult:
-        return ParserSupportResult(
-            parser_key=self.parser_key,
-            supported=True,
-            score=0.7,
-            detected_format="ai_universal",
-        )
-
     def _empty_result(self, table_name: str, reason: str) -> ParserPipelineResult:
         return ParserPipelineResult(
             table_definitions=[],
@@ -1887,14 +1876,6 @@ class RawIngestFallbackParser(ParserPipeline):
             },
         )
 
-    def supports(self, request: ParserSupportRequest) -> ParserSupportResult:
-        return ParserSupportResult(
-            parser_key=self.parser_key,
-            supported=True,
-            score=0.2,
-            detected_format="raw",
-        )
-
 
 # ── Binary File Parser ──────────────────────────────────────────────────
 
@@ -1980,9 +1961,6 @@ class BinaryFileParser(ParserPipeline):
             description="Error message if binary parsing failed.",
         ),
     ]
-
-    def __init__(self) -> None:
-        self._binary_column_names = frozenset(c.name for c in self.BINARY_COLUMNS)
 
     def parse(
         self,
@@ -2088,14 +2066,4 @@ class BinaryFileParser(ParserPipeline):
                 "row_counts": {table_name: len(all_rows)},
                 "binary_file_count": len(all_rows),
             },
-        )
-
-    def supports(self, request: ParserSupportRequest) -> ParserSupportResult:
-        return ParserSupportResult(
-            parser_key=self.parser_key,
-            supported=request.is_binary,
-            score=1.0 if request.is_binary else 0.0,
-            detected_format="binary" if request.is_binary else None,
-            structural_class=StructuralClass.BINARY if request.is_binary else None,
-            reasons=["Binary file detected"] if request.is_binary else [],
         )

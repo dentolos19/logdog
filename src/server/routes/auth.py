@@ -120,16 +120,12 @@ def create_refresh_token(subject: str):
     )
 
 
-def _revocation_hash(token: str, payload: dict[str, object]) -> str:
-    identifier = payload.get("jti")
-    if isinstance(identifier, str) and identifier:
-        key = json.dumps(
-            ["jti", payload.get("sub"), payload.get("type"), identifier],
-            separators=(",", ":"),
-        )
-    else:
-        # Legacy tokens may have no jti; the signature spelling is not signed.
-        key = "legacy:" + token.rsplit(".", 1)[0]
+def _revocation_hash(payload: dict[str, object]) -> str:
+    # The ID is signed, unlike the spelling of the signature, which can vary for the same token.
+    key = json.dumps(
+        ["jti", payload["sub"], payload["type"], payload["jti"]],
+        separators=(",", ":"),
+    )
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
@@ -138,7 +134,10 @@ def decode_token_payload(
 ):
     try:
         payload = jwt.decode(
-            token, SECRET_KEY.get_secret_value(), algorithms=[JWT_ALGORITHM]
+            token,
+            SECRET_KEY.get_secret_value(),
+            algorithms=[JWT_ALGORITHM],
+            options={"require": ["exp", "jti"]},
         )
     except PyJWTError as error:
         raise HTTPException(
@@ -162,7 +161,7 @@ def decode_token_payload(
             raise ValueError(
                 "A database session is required to validate refresh tokens."
             )
-        token_hash = _revocation_hash(token, payload)
+        token_hash = _revocation_hash(payload)
         revoked = database.execute(
             "SELECT 1 FROM revoked_refresh_tokens WHERE token_hash=?", (token_hash,)
         ).first()
@@ -181,17 +180,10 @@ def decode_token(token: str, expected_type: str, database: Database | None = Non
     return subject
 
 
-def _record_revocation(token: str, payload: dict, database: Database) -> bool:
+def _record_revocation(payload: dict, database: Database) -> bool:
     """Revoke a refresh token once; returns False when it was already revoked or has expired."""
-    expires_at = None
-    if payload.get("exp") is not None:
-        try:
-            expires_at = datetime.fromtimestamp(int(payload["exp"]), tz=UTC)
-        except (OverflowError, OSError, TypeError, ValueError):
-            # Preserve revocation for a legacy token with an unrepresentable expiry.
-            pass
-
-    if expires_at is not None and expires_at <= datetime.now(UTC):
+    expires_at = datetime.fromtimestamp(payload["exp"], tz=UTC)
+    if expires_at <= datetime.now(UTC):
         return False
     try:
         # The insert fails on an existing hash, so concurrent redemptions consume a token only once.
@@ -201,7 +193,7 @@ def _record_revocation(token: str, payload: dict, database: Database) -> bool:
             )
             batch.execute(
                 "INSERT INTO revoked_refresh_tokens (token_hash, expires_at) VALUES (?,?)",
-                (_revocation_hash(token, payload), expires_at),
+                (_revocation_hash(payload), expires_at),
             )
     except Exception as error:
         if is_unique_violation(error):
@@ -217,7 +209,7 @@ def revoke_refresh_token(token: str, database: Database) -> bool:
         )
     except HTTPException:
         return False
-    return _record_revocation(token, payload, database)
+    return _record_revocation(payload, database)
 
 
 def _normalize_email(email: str):
@@ -326,7 +318,7 @@ def refresh(payload: RefreshRequest, database: Database = Depends(get_database))
         )
 
     normalized_user_id = str(user.id)
-    if not _record_revocation(payload.refresh_token, token_payload, database):
+    if not _record_revocation(token_payload, database):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token has been revoked.",

@@ -170,10 +170,6 @@ def _json_path(name: str) -> str:
     return "'" + name.replace("'", "''") + "'"
 
 
-def insert_record(db: Database, table_name: str, data: dict) -> str:
-    return insert_records(db, table_name, [data])[0]
-
-
 def query_records(db: Database, table_name: str, limit: int = 100, offset: int = 0):
     if (
         db.execute("SELECT 1 FROM tables WHERE table_name=?", (table_name,)).first()

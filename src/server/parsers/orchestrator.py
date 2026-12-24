@@ -92,17 +92,13 @@ def create_process(
     file_id: str | None = None,
 ) -> str:
     db = connect()
-    group = db.execute(
-        "SELECT profile_name FROM log_groups WHERE id=?", (str(group_id),)
-    ).first()
+    group = db.execute("SELECT 1 FROM log_groups WHERE id=?", (str(group_id),)).first()
     if group is None:
         raise ValueError(f"Log group '{group_id}' not found.")
 
     classification_json: str | None = None
     if file_inputs:
-        classification = LogPreprocessorService(
-            table_name="logs", profile_name=group.profile_name
-        ).classify(file_inputs)
+        classification = LogPreprocessorService().classify(file_inputs)
         classification_json = classification.model_dump_json()
 
     process_id = str(uuid.uuid4())
@@ -147,34 +143,6 @@ def mark_process_failed(process_id: str, group_id: str, message: str) -> None:
     _fail(connect(), str(process_id), message, group_id=str(group_id))
 
 
-def orchestrate_files(
-    group_id: str,
-    file_inputs: list[FileInput],
-    persist: bool = True,
-    use_llm: bool = True,
-) -> ParserPipelineResult:
-    db = connect()
-    register_pipelines()
-
-    group = db.execute(
-        "SELECT profile_name FROM log_groups WHERE id=?", (str(group_id),)
-    ).first()
-    profile_name = group.profile_name if group is not None else "default"
-    preprocessor = LogPreprocessorService(
-        table_name="logs", use_llm=use_llm, profile_name=profile_name
-    )
-    classification = preprocessor.classify(file_inputs)
-
-    pipeline_result = _parse_and_merge(
-        file_inputs=file_inputs, classification=classification
-    )
-
-    if persist:
-        _persist_artifacts(db=db, group_id=group_id, result=pipeline_result)
-
-    return pipeline_result
-
-
 def run_parse_job(
     process_id: str,
     group_id: str,
@@ -196,11 +164,6 @@ def run_parse_job(
             )
             return
 
-        group = db.execute(
-            "SELECT profile_name FROM log_groups WHERE id=?", (str(group_id),)
-        ).first()
-        profile_name = group.profile_name if group is not None else "default"
-
         file_inputs = _resolve_file_inputs(
             db=db,
             group_id=group_id,
@@ -211,10 +174,7 @@ def run_parse_job(
             _fail(db, process_id, "No file inputs available to parse.")
             return
 
-        preprocessor = LogPreprocessorService(
-            table_name="logs", use_llm=True, profile_name=profile_name
-        )
-        classification = preprocessor.classify(file_inputs)
+        classification = LogPreprocessorService().classify(file_inputs)
         db.execute(
             f"UPDATE log_processes SET classification=?, updated_at={NOW} WHERE id=?",
             (classification.model_dump_json(), process_id),
@@ -1299,9 +1259,3 @@ def _fail(
         )
     except DataError:
         logger.exception("Could not persist failure for process %s", process_id)
-
-
-def get_pipeline_stats() -> dict[str, Any]:
-    return {
-        "registered_parsers": sorted(ParserRegistry.registered_keys()),
-    }

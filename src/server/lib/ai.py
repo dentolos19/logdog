@@ -38,19 +38,6 @@ class GenerativeModel:
             max_retries=1,
         )
 
-    def generate(
-        self,
-        prompt: str,
-        system_prompt: str | None = None,
-    ) -> str:
-        messages = []
-        if system_prompt:
-            messages.append(("system", system_prompt))
-        messages.append(("human", prompt))
-
-        response = self.client.invoke(messages)
-        return response.text()
-
     def generate_structured(
         self,
         prompt: str,

@@ -24,5 +24,3 @@ export function getEnv() {
     openRouterModel: getEnvVar<string>("OPENROUTER_MODEL", "openrouter/auto"),
   };
 }
-
-export const ENVIRONMENT = getEnvVar<"production" | "development">("NODE_ENV", "development");

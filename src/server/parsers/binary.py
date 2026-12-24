@@ -39,7 +39,6 @@ KNOWN_MAGIC: dict[bytes, str] = {
     b"\xff\xfe": "UTF-16 LE text",
     b"\xfe\xff": "UTF-16 BE text",
 }
-MAX_MAGIC_LEN = max(len(m) for m in KNOWN_MAGIC)
 
 
 EXTENSION_BINARY_SET: frozenset[str] = frozenset(
