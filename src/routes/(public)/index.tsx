@@ -132,7 +132,12 @@ function LandingPage() {
               Logdog finds the fields in raw log files and turns them into tables you can search, chart, and export.
               There are no parsing rules to write.
             </p>
-            <SignUpButton className={"max-lg:self-start"} />
+            <div className={"flex flex-col gap-3 sm:flex-row"}>
+              <SignUpButton />
+              <Button asChild className={"h-12 px-6 text-base"} size={"lg"} variant={"outline"}>
+                <a href={"#how-it-works"}>See How It Works</a>
+              </Button>
+            </div>
           </div>
 
           <SampleDemo />

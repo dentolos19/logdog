@@ -28,13 +28,13 @@ Logdog uses a dark, high-contrast look: near-black surfaces, light gray text, an
 ## Landing Page
 
 - The page is flat black with large type set to the left. Yellow marks one thing in each section, and fills the closing call to action.
-- The panel at the top starts as one line of a real file from [`samples`](samples), and nothing else. Visitors press a button to parse it, which moves its fields into a table one at a time. Pointing at a column then marks the text it came from. Keep the first view this quiet. Its data is in [`key-value-trace.json`](<src/routes/(public)/-components/key-value-trace.json>), and a parser test fails when the parser would return something else.
+- The panel at the top shows a real file from [`samples`](samples) before and after parsing. Its data is in [`key-value-trace.json`](<src/routes/(public)/-components/key-value-trace.json>), and a parser test fails when the parser would return something else.
 - The other excerpts are also from `samples`. Claims on the page must match what the code does, including its limits.
 
 ## Motion
 
 - Pages fade into each other through view transitions, while the sidebar and header stay still. Give the element that changes `[view-transition-name:content]`.
-- Movements take at most 300 milliseconds and only show what changed, such as a new tab or a parsed field.
+- Movements take at most 300 milliseconds and only show what changed, such as a new tab.
 
 ## Components
 
