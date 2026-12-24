@@ -5,7 +5,7 @@ import time
 import unittest
 from unittest import mock
 
-import fixtures  # noqa: F401
+from helpers import fixtures  # noqa: F401
 from parsers import engine, orchestrator
 from parsers.contracts import (
     AiColumnPlan,

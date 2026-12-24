@@ -3,7 +3,7 @@ import { z } from "zod";
 import { bind, d1Executor, type Executor } from "#/lib/database/sqlite";
 
 // The Python container cannot use Worker bindings, so it reaches D1 and R2 through this protocol (decision 0004).
-// `DataBridge` in `container.ts` serves it to the container.
+// `DataBridge` in `container.server.ts` serves it to the container.
 
 // An IP address, not a hostname: local workerd resolves an intercepted hostname through DNS and fails to start the
 // container when it doesn't exist. 192.0.2.1 is reserved for documentation (RFC 5737), so it never reaches a real host.

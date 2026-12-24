@@ -2,9 +2,9 @@ import { Database as SQLite, type SQLQueryBindings } from "bun:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Executor, Row, Statement } from "../src/lib/database/sqlite";
+import type { Executor, Row, Statement } from "#/lib/database/sqlite";
 
-const root = join(import.meta.dirname, "..");
+const root = join(import.meta.dirname, "../..");
 
 /** An in-memory SQLite database with a directory's migrations applied, standing in for D1. */
 export function sqlite(migrations: "migrations" | "migrations-megabase" = "migrations") {

@@ -7,7 +7,7 @@ This guide covers the local stack, the data layer, the server, and checks. Follo
 - `just start` runs `alchemy dev` from [`alchemy.run.ts`](../../alchemy.run.ts). The app, both D1 databases, R2, the `Server` Durable Object, and the server container run on this machine, and the stage's state stays in `.alchemy/`. Nothing is created in Cloudflare.
 - Both local D1 databases apply their migrations when `just start` begins, and local data persists between runs.
 - The server runs only inside its container, also in development. After changing Python code or [`pyproject.toml`](../../pyproject.toml), restart `just start` so the image is rebuilt; frontend hot reload alone keeps the older image running.
-- The app sends `/api/*` to the container without the `/api` prefix through `forward` in [`container.ts`](../../src/lib/container.ts).
+- The app sends `/api/*` to the container without the `/api` prefix through `forward` in [`container.server.ts`](../../src/lib/container.server.ts).
 
 ## Secrets
 
@@ -29,11 +29,11 @@ Logdog has two D1 databases. See [decision 0004](../decisions/0004-d1-r2-and-dat
 - D1 has no interactive transactions or row locks. Write related statements in one `with database.batch()` block; add `batch.guard(...)` to abort the batch when a condition no longer holds. A parse job claims its process with one conditional `UPDATE ... RETURNING`, and its completion batch is guarded on the process still running.
 - D1 limits a statement to 100 KB and 100 bound parameters, so bulk inserts pass rows as one JSON array read with `json_each(?)` through `batch.insert_json`.
 - SQLite matches column names case-insensitively. The orchestrator renames columns that differ only in case, such as `Timestamp` beside `timestamp`, to `Timestamp_2`.
-- Chat SQL is parsed and validated by [`sql.py`](../../src/server/lib/sql.py), then runs only on the megabase.
+- Chat SQL is parsed and validated by [`sql.py`](../../src/backend/lib/sql.py), then runs only on the megabase.
 
 ## Data Bridge
 
-The Python container cannot use Worker bindings, so it reaches D1 and R2 through the Worker. When the container starts, `Server` in [`container.ts`](../../src/lib/container.ts) intercepts its requests to `http://192.0.2.1`, the `LOGDOG_DATA_URL` it receives, and hands them to the `DataBridge` entrypoint, which serves them with `env.DATABASE`, `env.MEGABASE`, and `env.BUCKET` through [`data-bridge.server.ts`](../../src/lib/data-bridge.server.ts). The address is reserved for documentation, so the requests never reach a real host.
+The Python container cannot use Worker bindings, so it reaches D1 and R2 through the Worker. When the container starts, `Server` in [`container.server.ts`](../../src/lib/container.server.ts) intercepts its requests to `http://192.0.2.1`, the `LOGDOG_DATA_URL` it receives, and hands them to the `DataBridge` entrypoint, which serves them with `env.DATABASE`, `env.MEGABASE`, and `env.BUCKET` through [`data-bridge.server.ts`](../../src/lib/data-bridge.server.ts). The address is reserved for documentation, so the requests never reach a real host.
 
 | Request                                    | Body                                                | Response                                                                                  |
 | ------------------------------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -45,13 +45,13 @@ The Python container cannot use Worker bindings, so it reaches D1 and R2 through
 | `DELETE /objects/<key>`                    |                                                     | `204`                                                                                     |
 | `GET /objects?prefix=&cursor=`             |                                                     | `{"objects": [{"key", "size", "etag", "uploaded"}], "cursor": "...", "truncated": false}` |
 
-Parameters are JSON values: strings, numbers, `null`, and booleans, bound as `0` and `1`. A rejected statement returns `500` with `{"error": "..."}`, and nothing in its batch is applied. [`database.py`](../../src/server/lib/database.py) and [`storage.py`](../../src/server/lib/storage.py) speak this protocol. Uploads are stored under their asset ID.
+Parameters are JSON values: strings, numbers, `null`, and booleans, bound as `0` and `1`. A rejected statement returns `500` with `{"error": "..."}`, and nothing in its batch is applied. [`database.py`](../../src/backend/lib/database.py) and [`storage.py`](../../src/backend/lib/storage.py) speak this protocol. Uploads are stored under their asset ID.
 
 ## Tests
 
 - `just test` runs the TypeScript suites in `tests/*.test.ts` with Bun and the Python suites in `tests/test_*.py` with `unittest`. Neither needs `just start` or Docker.
-- TypeScript tests use an in-memory `bun:sqlite` database with the migrations applied ([`tests/sqlite.ts`](../../tests/sqlite.ts)) and an in-memory R2 bucket ([`tests/bucket.ts`](../../tests/bucket.ts)).
-- Python tests import [`tests/fixtures.py`](../../tests/fixtures.py) first. It sets `LOGDOG_DATA_URL=sqlite:`, so `connect()` opens in-memory databases with the migrations applied and storage keeps objects in memory; `fixtures.reset()` empties both. [`test_workflow.py`](../../tests/test_workflow.py) uploads a sample, parses it without OpenRouter, queries it, and deletes it.
+- TypeScript tests use an in-memory `bun:sqlite` database with the migrations applied ([`tests/helpers/sqlite.ts`](../../tests/helpers/sqlite.ts)) and an in-memory R2 bucket ([`tests/helpers/bucket.ts`](../../tests/helpers/bucket.ts)).
+- Python tests import [`tests/helpers/fixtures.py`](../../tests/helpers/fixtures.py) first. It sets `LOGDOG_DATA_URL=sqlite:`, so `connect()` opens in-memory databases with the migrations applied and storage keeps objects in memory; `fixtures.reset()` empties both. [`test_workflow.py`](../../tests/test_workflow.py) uploads a sample, parses it without OpenRouter, queries it, and deletes it.
 
 ## Checks
 

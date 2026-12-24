@@ -9,7 +9,7 @@ from uuid import uuid4
 import jwt
 from fastapi import HTTPException
 
-import fixtures
+from helpers import fixtures
 from lib.database import connect
 from routes.auth import (
     RefreshRequest,

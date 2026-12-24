@@ -22,7 +22,7 @@ Deployed stages keep their state in Cloudflare, in the `logdog-state` Worker, so
 
 ## Secrets
 
-Application secrets live in the `logdog` project in [Infisical](https://infisical.com): the `production` stage reads the `prod` environment, and every other stage reads `dev` unless a local `.env` exists. `production` never reads `.env`. Add any new key to the Worker's `env` in `alchemy.run.ts`, to `SERVER_KEYS` in [`container.ts`](../../src/lib/container.ts) when the server needs it, and to both Infisical environments. Values that follow from the stage, such as the OpenRouter referer and title, are computed in `alchemy.run.ts` instead of stored in Infisical ([decision 0006](../decisions/0006-derive-openrouter-attribution.md)).
+Application secrets live in the `logdog` project in [Infisical](https://infisical.com): the `production` stage reads the `prod` environment, and every other stage reads `dev` unless a local `.env` exists. `production` never reads `.env`. Add any new key to the Worker's `env` in `alchemy.run.ts`, to `SERVER_KEYS` in [`container.server.ts`](../../src/lib/container.server.ts) when the server needs it, and to both Infisical environments. Values that follow from the stage, such as the OpenRouter referer and title, are computed in `alchemy.run.ts` instead of stored in Infisical ([decision 0006](../decisions/0006-derive-openrouter-attribution.md)).
 
 Supply `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and `ALCHEMY_PASSWORD` through the process environment. Locally, connect a machine identity once with `bunx alchemy profile edit --add Infisical`, or export `INFISICAL_TOKEN`.
 

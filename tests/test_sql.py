@@ -4,7 +4,7 @@ from contextlib import closing
 
 from pglast import parse_sql
 
-import fixtures  # noqa: F401
+from helpers import fixtures  # noqa: F401
 from lib.sql import QueryValidationError, check_sqlite_query, prepare_query
 
 

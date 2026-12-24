@@ -9,7 +9,7 @@
 
 ## Decision
 
-[`alchemy.run.ts`](../../alchemy.run.ts) computes both and binds them on the Worker as plain-text variables with the same names, so the app and the server read the same keys. The Worker still passes them to the container through `SERVER_KEYS` in [`container.ts`](../../src/lib/container.ts).
+[`alchemy.run.ts`](../../alchemy.run.ts) computes both and binds them on the Worker as plain-text variables with the same names, so the app and the server read the same keys. The Worker still passes them to the container through `SERVER_KEYS` in [`container.server.ts`](../../src/lib/container.server.ts).
 
 | Key                  | `production`                | `alchemy dev`          | Other Stages          |
 | -------------------- | --------------------------- | ---------------------- | --------------------- |

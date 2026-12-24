@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 
-import type { Server } from "./src/lib/container.ts";
+import type { Server } from "./src/lib/container.server.ts";
 
 const workerName = "logdog";
 const productionStage = "production";
@@ -118,7 +118,7 @@ export const App = Cloudflare.Website.Vite(
           name: name("backend"),
           className: "Server",
           context: import.meta.dirname,
-          dockerfile: "./src/server/Dockerfile",
+          dockerfile: "./src/backend/Dockerfile",
           instanceType: "standard-1",
           maxInstances: 1,
         }),

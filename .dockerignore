@@ -25,7 +25,7 @@ coverage/
 dist/
 node_modules/
 out/
-src/server/Dockerfile
+src/backend/Dockerfile
 
 !.env*.template
 !.gitkeep

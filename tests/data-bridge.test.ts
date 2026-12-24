@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 
 import { serveData } from "#/lib/data-bridge.server";
 
-import { MemoryBucket } from "./bucket";
-import { executor, sqlite } from "./sqlite";
+import { MemoryBucket } from "./helpers/bucket";
+import { executor, sqlite } from "./helpers/sqlite";
 
 function bridge() {
   const main = sqlite("migrations");

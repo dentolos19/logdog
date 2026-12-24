@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile
 
-import fixtures  # noqa: F401
+from helpers import fixtures  # noqa: F401
 from lib.database import Row, timestamp
 from parsers import orchestrator
 from parsers.engine import UniversalAIParser, normalize_records

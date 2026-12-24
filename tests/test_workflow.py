@@ -11,9 +11,9 @@ from unittest import mock
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-import fixtures
-import main
+from helpers import fixtures
 from lib.database import connect, megabase
+from main import app
 from parsers import orchestrator
 from parsers.llm import LlmEngine
 from routes import auth, logs
@@ -37,7 +37,7 @@ class WorkflowTest(unittest.TestCase):
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
-        self.client = TestClient(main.app)
+        self.client = TestClient(app)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
         self.addCleanup(fixtures.reset)
