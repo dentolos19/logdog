@@ -11,7 +11,7 @@ import { Progress } from "#/components/ui/progress";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Spinner } from "#/components/ui/spinner";
 import type { LogFile, LogProcess } from "#/lib/logs";
-import { cn } from "#/lib/utils";
+import { asArray, asRecord, asString, cn } from "#/lib/utils";
 import { getStatusLabel, ProcessStatusIcon } from "#/routes/(platform)/logs/-components/process-status";
 import { getRowCount, plural } from "#/routes/(platform)/logs/-components/table-summaries";
 
@@ -29,24 +29,19 @@ type ProcessesTabProps = {
 type ProcessInsights = {
   classification: Record<string, unknown> | null;
   result: Record<string, unknown> | null;
-  tableDefinitions: Record<string, unknown>[];
   fileClassifications: Record<string, unknown>[];
   tableSummaries: Array<{
     name: string;
     displayName: string;
     rowCount: number;
-    columnCount: number;
     columns: Record<string, unknown>[];
   }>;
   dominantFormat: string | null;
   structuralClass: string | null;
-  selectedParserKey: string | null;
-  parserKey: string | null;
   classificationConfidence: number | null;
   resultConfidence: number | null;
   totalRowCount: number;
   tableCount: number;
-  fileCount: number;
   classificationWarnings: string[];
   resultWarnings: string[];
 };
@@ -361,7 +356,7 @@ function ProcessDetailsDialog({
                         <span className={"flex min-w-0 flex-1 flex-wrap items-center gap-x-4"}>
                           <span className={"min-w-40 flex-1 wrap-anywhere"}>{tableSummary.displayName}</span>
                           <span className={"text-xs font-normal text-muted-foreground tabular-nums"}>
-                            {plural(tableSummary.rowCount, "row")}, {plural(tableSummary.columnCount, "column")}
+                            {plural(tableSummary.rowCount, "row")}, {plural(tableSummary.columns.length, "column")}
                           </span>
                         </span>
                       </AccordionTrigger>
@@ -438,17 +433,12 @@ function getProcessInsights(process: LogProcess): ProcessInsights {
 
   const tableSummaries = tableDefinitions.map((tableDefinition) => {
     const tableName = asString(tableDefinition.table_name, "unknown_table");
-    const columns = asArrayOfRecords(tableDefinition.columns);
-    const rowCount = getRowCount(result, tableName);
-
-    const displayName = asString(tableDefinition.display_name, tableName);
 
     return {
       name: tableName,
-      displayName,
-      rowCount,
-      columnCount: columns.length,
-      columns,
+      displayName: asString(tableDefinition.display_name, tableName),
+      rowCount: getRowCount(result, tableName),
+      columns: asArrayOfRecords(tableDefinition.columns),
     };
   });
 
@@ -457,18 +447,14 @@ function getProcessInsights(process: LogProcess): ProcessInsights {
   return {
     classification,
     result,
-    tableDefinitions,
     fileClassifications,
     tableSummaries,
     dominantFormat: asNullableString(classification?.dominant_format),
     structuralClass: asNullableString(classification?.structural_class),
-    selectedParserKey: asNullableString(classification?.selected_parser_key),
-    parserKey: asNullableString(result?.parser_key),
     classificationConfidence: asFiniteNumber(classification?.confidence),
     resultConfidence: asFiniteNumber(result?.confidence),
     totalRowCount,
     tableCount: tableDefinitions.length,
-    fileCount: fileClassifications.length,
     classificationWarnings: asStringArray(classification?.warnings),
     resultWarnings: asStringArray(result?.warnings),
   };
@@ -546,25 +532,10 @@ function getDurationLabel(status: string, createdAt: Date, updatedAt: Date) {
   return `${totalSeconds}s`;
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  return null;
-}
-
-function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : [];
-}
-
 function asArrayOfRecords(value: unknown) {
   return asArray(value)
     .map((item) => asRecord(item))
     .filter((item): item is Record<string, unknown> => item !== null);
-}
-
-function asString(value: unknown, fallback: string): string {
-  return typeof value === "string" ? value : fallback;
 }
 
 function asNullableString(value: unknown): string | null {

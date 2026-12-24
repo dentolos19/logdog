@@ -1,4 +1,5 @@
 import type { LogFile, LogProcess } from "#/lib/logs";
+import { asArray, asRecord, asString } from "#/lib/utils";
 
 export type TableColumn = {
   name: string;
@@ -17,20 +18,39 @@ export type TableSummary = {
   sourceFile: LogFile | null;
 };
 
+/**
+ * The processes whose tables still exist, because parsing a file again replaces its tables. `processes` starts with the
+ * newest.
+ */
+export function getCurrentProcesses(processes: LogProcess[]) {
+  const parsedFileIds = new Set<string>();
+  return processes.filter(({ file_id, result }) => {
+    if (result === null || (file_id !== null && parsedFileIds.has(file_id))) return false;
+    if (file_id !== null) parsedFileIds.add(file_id);
+    return true;
+  });
+}
+
+/** The ID and display name of every table in the results. */
+export function listTableNames(processes: LogProcess[]) {
+  const names = new Map<string, string>();
+  for (const { result } of processes) {
+    for (const table of asArray(result?.table_definitions).map(asRecord)) {
+      const id = asString(table?.table_name, "").trim();
+      if (id !== "" && !names.has(id)) names.set(id, asString(table?.display_name, "").trim() || id);
+    }
+  }
+  return [...names].map(([id, name]) => ({ id, name }));
+}
+
 export function inferTablesFromProcesses(files: LogFile[], processes: LogProcess[]) {
   const fileById = new Map<string, LogFile>(files.map((file) => [file.id, file]));
   const tableMap = new Map<string, TableSummary>();
 
-  const parsedFileIds = new Set<string>();
-
-  for (const process of processes) {
+  for (const process of getCurrentProcesses(processes)) {
     const result = asRecord(process.result);
-    // The newest process comes first, and parsing a file again replaces its tables.
-    if (result === null || (process.file_id !== null && parsedFileIds.has(process.file_id))) {
+    if (result === null) {
       continue;
-    }
-    if (process.file_id !== null) {
-      parsedFileIds.add(process.file_id);
     }
 
     const generatedTables = asArray(result.table_definitions);
@@ -141,22 +161,6 @@ function resolveSourceFileByHint(tableName: string, files: LogFile[]) {
 
   const hint = fileIdMatch[0].toLowerCase();
   return files.find((file) => file.id.replace(/-/g, "").toLowerCase().startsWith(hint)) ?? null;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-
-  return null;
-}
-
-function asArray(value: unknown) {
-  return Array.isArray(value) ? value : [];
-}
-
-function asString(value: unknown, fallback: string) {
-  return typeof value === "string" ? value : fallback;
 }
 
 function asBoolean(value: unknown, fallback: boolean) {

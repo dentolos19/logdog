@@ -22,7 +22,7 @@ import {
 type TablesTabProps = {
   entryId: string;
   files: LogFile[];
-  highlightRequest: { key: number; fileId: string | null; tableIds: string[] } | null;
+  highlightRequest: { fileId: string | null; tableIds: string[] } | null;
   onHighlightHandled: () => void;
   processes: LogProcess[];
 };

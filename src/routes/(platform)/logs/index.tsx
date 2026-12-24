@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, PlusIcon, ScrollTextIcon } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -21,6 +21,7 @@ import { Skeleton } from "#/components/ui/skeleton";
 import { Spinner } from "#/components/ui/spinner";
 import { createLogGroup, listLogGroups, type LogGroup } from "#/lib/logs";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
+import { getGroupNameError } from "#/routes/(platform)/logs/-components/group-name";
 import { plural } from "#/routes/(platform)/logs/-components/table-summaries";
 
 export const Route = createFileRoute("/(platform)/logs/")({
@@ -54,24 +55,11 @@ function LogsPage() {
     void fetchGroups();
   }, [fetchGroups]);
 
-  const localValidationError = useMemo(() => {
-    if (!name.trim()) {
-      return "Name is required.";
-    }
-    if (name.trim().length > 200) {
-      return "Name must be 200 characters or less.";
-    }
-    return null;
-  }, [name]);
-
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setCreateError(null);
-
-    if (localValidationError !== null) {
-      setCreateError(localValidationError);
-      return;
-    }
+    const nameError = getGroupNameError(name);
+    setCreateError(nameError);
+    if (nameError !== null) return;
 
     setIsSubmitting(true);
     try {

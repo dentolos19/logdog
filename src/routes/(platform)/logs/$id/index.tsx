@@ -54,10 +54,15 @@ import {
 } from "#/lib/logs";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
 import { ChatbotTab } from "#/routes/(platform)/logs/-components/chatbot-tab";
+import { getGroupNameError } from "#/routes/(platform)/logs/-components/group-name";
 import { ParseNotice } from "#/routes/(platform)/logs/-components/parse-notice";
 import { ProcessesTab } from "#/routes/(platform)/logs/-components/processes-tab";
 import { ReportTab } from "#/routes/(platform)/logs/-components/report-tab";
-import { countLatestProcesses } from "#/routes/(platform)/logs/-components/table-summaries";
+import {
+  countLatestProcesses,
+  getCurrentProcesses,
+  listTableNames,
+} from "#/routes/(platform)/logs/-components/table-summaries";
 import { TablesTab } from "#/routes/(platform)/logs/-components/tables-tab";
 import { UploadSection } from "#/routes/(platform)/logs/-components/upload-section";
 import { saveWordReport } from "#/routes/(platform)/logs/-components/word-report";
@@ -66,7 +71,6 @@ const logGroupTabs = ["data", "processes", "chat", "report"] as const;
 type LogGroupTab = (typeof logGroupTabs)[number];
 
 type TableHighlightRequest = {
-  key: number;
   fileId: string | null;
   tableIds: string[];
 };
@@ -83,7 +87,7 @@ export const Route = createFileRoute("/(platform)/logs/$id/")({
 
 function LogGroupPage() {
   const { id } = Route.useParams();
-  const search = Route.useSearch();
+  const { tab: activeTab = "data" } = Route.useSearch();
   const navigate = Route.useNavigate();
 
   const [group, setGroup] = useState<LogGroup | null>(null);
@@ -97,7 +101,6 @@ function LogGroupPage() {
   const [files, setFiles] = useState<LogFile[]>([]);
   const [filesError, setFilesError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<LogGroupTab>(search.tab ?? "data");
   const [tableHighlightRequest, setTableHighlightRequest] = useState<TableHighlightRequest | null>(null);
 
   const [isRenameDialogOpen, setIsRenameDialogOpen] = useState(false);
@@ -194,11 +197,6 @@ function LogGroupPage() {
     void fetchFiles();
   }, [fetchGroup, fetchFiles, fetchProcesses]);
 
-  useEffect(() => {
-    const nextTab = search.tab ?? "data";
-    setActiveTab((previous) => (previous === nextTab ? previous : nextTab));
-  }, [search.tab]);
-
   const hasActiveProcesses = processes.some(
     (process) => process.status === "queued" || process.status === "processing",
   );
@@ -221,24 +219,11 @@ function LogGroupPage() {
     setIsRenameDialogOpen(true);
   };
 
-  const localRenameValidation = useMemo(() => {
-    if (!renameName.trim()) {
-      return "Name is required.";
-    }
-    if (renameName.trim().length > 200) {
-      return "Name must be 200 characters or less.";
-    }
-    return null;
-  }, [renameName]);
-
   const onRename = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setRenameError(null);
-
-    if (localRenameValidation !== null) {
-      setRenameError(localRenameValidation);
-      return;
-    }
+    const nameError = getGroupNameError(renameName);
+    setRenameError(nameError);
+    if (nameError !== null) return;
 
     setIsRenaming(true);
     try {
@@ -269,71 +254,23 @@ function LogGroupPage() {
     }
   };
 
-  const tables = useMemo(() => {
-    const tableMap = new Map<string, string>();
-    for (const process of processes) {
-      const result = process.result;
-      if (
-        result !== null &&
-        typeof result === "object" &&
-        Array.isArray((result as Record<string, unknown>).table_definitions)
-      ) {
-        for (const table of (result as Record<string, unknown>).table_definitions as Array<Record<string, unknown>>) {
-          const id = typeof table.table_name === "string" ? table.table_name.trim() : "";
-          if (id.length === 0) {
-            continue;
-          }
-
-          // Prefer the first occurrence's display_name.
-          if (!tableMap.has(id)) {
-            const displayName =
-              typeof table.display_name === "string" && table.display_name.trim().length > 0
-                ? table.display_name.trim()
-                : id;
-            tableMap.set(id, displayName);
-          }
-        }
-      }
-    }
-    return [...tableMap.entries()].map(([id, name]) => ({ id, name }));
-  }, [processes]);
+  const tables = useMemo(() => listTableNames(getCurrentProcesses(processes)), [processes]);
+  // An older chat message can name a table that a later parse replaced.
+  const chatTables = useMemo(() => listTableNames(processes), [processes]);
 
   const hasTables = tables.length > 0;
   const processCounts = useMemo(() => countLatestProcesses(processes), [processes]);
 
   const onTabChange = useCallback(
-    (nextTab: string) => {
-      if (!logGroupTabs.includes(nextTab as LogGroupTab)) {
-        return;
-      }
-
-      if (nextTab === "report" && !hasTables) {
-        return;
-      }
-
-      const normalizedTab = nextTab as LogGroupTab;
-      setActiveTab(normalizedTab);
-      void navigate({
-        replace: true,
-        search: (previous) => ({
-          ...previous,
-          tab: normalizedTab,
-        }),
-      });
+    (tab: LogGroupTab) => {
+      void navigate({ replace: true, search: (previous) => ({ ...previous, tab }) });
     },
-    [navigate, hasTables],
+    [navigate],
   );
 
   const onShowProcessTables = useCallback(
-    (payload: { fileId: string | null; tableIds: string[] }) => {
-      if (payload.tableIds.length > 0 || payload.fileId !== null) {
-        setTableHighlightRequest({
-          key: Date.now(),
-          fileId: payload.fileId,
-          tableIds: payload.tableIds,
-        });
-      }
-
+    (request: TableHighlightRequest) => {
+      setTableHighlightRequest(request);
       onTabChange("data");
     },
     [onTabChange],
@@ -459,7 +396,7 @@ function LogGroupPage() {
         )}
 
         {group !== null && (
-          <Tabs className={"h-full gap-0"} onValueChange={onTabChange} value={activeTab}>
+          <Tabs className={"h-full gap-0"} onValueChange={(tab) => onTabChange(tab as LogGroupTab)} value={activeTab}>
             <TabsList className={"w-full rounded-none border-b bg-sidebar"}>
               <TabsTrigger value={"data"}>Data</TabsTrigger>
               <TabsTrigger value={"processes"}>
@@ -536,9 +473,9 @@ function LogGroupPage() {
             <TabsContent className={"flex flex-col overflow-hidden"} value={"chat"}>
               <ChatbotTab
                 entryId={id}
-                groupName={group?.name ?? "this log group"}
+                groupName={group.name}
                 onShowData={() => onTabChange("data")}
-                tables={processesLoaded ? tables : null}
+                tables={processesLoaded ? chatTables : null}
               />
             </TabsContent>
 
