@@ -25,4 +25,4 @@ Every log group's parsed tables shared one D1 database, the megabase. Users and 
 - Each group has its own 10 GB, and a slow query delays only its own group.
 - Cloudflare stops a query after 30 seconds of processing time, and restarts that group's object when it does. Its stored data is not affected.
 - Durable Objects have no export like D1's. The uploads stay in R2, so parsing a file again rebuilds its tables.
-- The old `logdog-megabase` database stays in the production stack, unused, until its copy is confirmed.
+- The parsed tables were copied from the old `logdog-megabase` database, which was then deleted.

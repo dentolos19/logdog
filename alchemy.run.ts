@@ -47,12 +47,6 @@ export const Database = Effect.gen(function* () {
   return yield* Cloudflare.D1.Database("Database", { name: name(), migrations: "./migrations" });
 }).pipe(protectProduction);
 
-/** The parsed tables from before decision 0012, unprotected so the next deployment can delete them. */
-export const OldMegabase = Effect.gen(function* () {
-  const name = yield* names;
-  return yield* Cloudflare.D1.Database("Megabase", { name: name("megabase") });
-});
-
 /** The uploaded log files. */
 export const Bucket = Effect.gen(function* () {
   const name = yield* names;
@@ -159,8 +153,6 @@ export default Alchemy.Stack(
           ),
   },
   Effect.gen(function* () {
-    const { stage } = yield* Stack;
-    if (stage === productionStage) yield* OldMegabase;
     const app = yield* App;
     return { url: app.url };
   }),
