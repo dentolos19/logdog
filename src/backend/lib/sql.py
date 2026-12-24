@@ -3,9 +3,12 @@ from collections.abc import Mapping, Sequence
 from contextlib import closing
 
 from pglast import ast, parse_sql
-from pglast.enums import A_Expr_Kind, SQLValueFunctionOp
+from pglast.enums import SQLValueFunctionOp
 from pglast.parser import ParseError
 from pglast.stream import RawStream
+
+# SQLite's name for the database itself, as opposed to an attached one.
+SCHEMA = "main"
 
 
 class QueryValidationError(ValueError):
@@ -204,10 +207,8 @@ _ALLOWED_TIME_VALUES = {
 
 
 class _QueryValidator:
-    def __init__(self, allowed_tables: set[str], schema: str, postgres: bool):
+    def __init__(self, allowed_tables: set[str]):
         self.allowed_tables = allowed_tables
-        self.schema = schema
-        self.postgres = postgres
         self.has_table = False
 
     def __call__(self, statement: ast.SelectStmt):
@@ -251,7 +252,7 @@ class _QueryValidator:
         ):
             raise QueryValidationError("Recursive queries are not supported.")
         if isinstance(node, ast.RangeVar):
-            if node.catalogname or node.schemaname not in (None, self.schema):
+            if node.catalogname or node.schemaname not in (None, SCHEMA):
                 raise QueryValidationError("Query references a disallowed schema.")
             if node.schemaname is None and node.relname in cte_names:
                 return
@@ -259,7 +260,7 @@ class _QueryValidator:
                 raise QueryValidationError(
                     "Query references tables outside this log group."
                 )
-            node.schemaname = self.schema
+            node.schemaname = SCHEMA
             self.has_table = True
         if isinstance(node, ast.FuncCall):
             names = [part.sval for part in node.funcname or ()]
@@ -269,11 +270,6 @@ class _QueryValidator:
                 or (len(names) > 1 and names[:-1] != ["pg_catalog"])
             ):
                 raise QueryValidationError("Query uses an unsupported function.")
-            if self.postgres:
-                node.funcname = (
-                    ast.String(sval="pg_catalog"),
-                    ast.String(sval=names[-1]),
-                )
         if isinstance(node, ast.TypeName):
             names = [part.sval for part in node.names or ()]
             if (
@@ -285,18 +281,10 @@ class _QueryValidator:
                 or node.setof
             ):
                 raise QueryValidationError("Query uses an unsupported type.")
-            if self.postgres:
-                node.names = (ast.String(sval="pg_catalog"), ast.String(sval=names[-1]))
         if isinstance(node, ast.A_Expr):
             names = [part.sval for part in node.name or ()]
             if len(names) != 1 or names[0] not in _ALLOWED_OPERATORS:
                 raise QueryValidationError("Query uses an unsupported operator.")
-            if self.postgres and node.kind in (
-                A_Expr_Kind.AEXPR_OP,
-                A_Expr_Kind.AEXPR_OP_ANY,
-                A_Expr_Kind.AEXPR_OP_ALL,
-            ):
-                node.name = (ast.String(sval="pg_catalog"), ast.String(sval=names[0]))
         if (
             isinstance(node, ast.SQLValueFunction)
             and node.op not in _ALLOWED_TIME_VALUES
@@ -306,11 +294,7 @@ class _QueryValidator:
             raise QueryValidationError("Custom collations are not supported.")
 
 
-def prepare_query(
-    sql: str, allowed_tables: set[str], schema: str, dialect: str, limit: int
-) -> str:
-    if dialect not in {"postgresql", "sqlite"}:
-        raise QueryValidationError("This database does not support log queries.")
+def prepare_query(sql: str, allowed_tables: set[str], limit: int) -> str:
     if len(sql) > 32_000:
         raise QueryValidationError("SQL query is too long.")
     try:
@@ -321,7 +305,7 @@ def prepare_query(
         raise QueryValidationError("Only a single SELECT statement is allowed.")
 
     statement = statements[0].stmt
-    validator = _QueryValidator(allowed_tables, schema, dialect == "postgresql")
+    validator = _QueryValidator(allowed_tables)
     try:
         validator(statement)
         text = RawStream()(statement)

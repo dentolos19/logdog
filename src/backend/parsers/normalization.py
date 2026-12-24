@@ -4,7 +4,8 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-_TSTYPE = datetime | None
+# Larger values make a BIGINT column.
+MAX_INTEGER = 2_147_483_647
 
 # Common timestamp formats
 _TIMESTAMP_FORMATS = [
@@ -93,14 +94,10 @@ def coerce_scalar(value: str) -> Any:
     if ts:
         return ts
 
-    # Integer — guard against PostgreSQL INTEGER overflow (> 2^31-1)
+    # Integer — one beyond 32 bits is usually an identifier, so it stays text
     try:
         ival = int(stripped)
-        max_pg_int = 2_147_483_647
-        if abs(ival) > max_pg_int:
-            # Large integer → keep as string so it maps to TEXT / BIGINT
-            return stripped
-        return ival
+        return stripped if abs(ival) > MAX_INTEGER else ival
     except ValueError:
         pass
 
@@ -133,36 +130,8 @@ def _parse_text_timestamp(text: str) -> datetime | None:
 
 
 def normalize_iso_timestamp(value: str) -> str | None:
-    """Try to parse a timestamp string and return ISO-8601 format.
-
-    Handles epoch milliseconds (13-digit), epoch seconds (10-digit),
-    ISO-8601, RFC-2822, and common log formats.
-    """
-    if not value or not value.strip():
-        return None
-
-    stripped = value.strip()
-
-    # Epoch milliseconds — 13 digits, starts around 2001
-    if stripped.isdigit() and len(stripped) == 13:
-        try:
-            ms_val = int(stripped) / 1000.0
-            dt = datetime.fromtimestamp(ms_val, tz=UTC)
-            return dt.isoformat()
-        except (ValueError, OSError):
-            pass
-
-    # Epoch seconds — 10 digits, in a reasonable range
-    if stripped.isdigit() and len(stripped) == 10:
-        try:
-            sec_val = int(stripped)
-            if 946_684_800 <= sec_val <= 4_102_444_800:  # 2000-2100
-                dt = datetime.fromtimestamp(sec_val, tz=UTC)
-                return dt.isoformat()
-        except (ValueError, OSError):
-            pass
-
-    parsed = _parse_text_timestamp(stripped)
+    """The timestamp as ISO 8601 text, or ``None`` when *value* is not one."""
+    parsed = parse_timestamp(value)
     return None if parsed is None else parsed.isoformat()
 
 
@@ -197,9 +166,7 @@ def parse_timestamp(value: Any) -> datetime | None:
         # Epoch milliseconds (13-digit string)
         if stripped.isdigit() and len(stripped) == 13:
             try:
-                ms_val = int(stripped) / 1000.0
-                dt = datetime.fromtimestamp(ms_val, tz=UTC)
-                return dt
+                return datetime.fromtimestamp(int(stripped) / 1000.0, tz=UTC)
             except (ValueError, OSError):
                 pass
         # Epoch seconds (10-digit string)
@@ -207,8 +174,7 @@ def parse_timestamp(value: Any) -> datetime | None:
             try:
                 sec_val = int(stripped)
                 if 946_684_800 <= sec_val <= 4_102_444_800:
-                    dt = datetime.fromtimestamp(sec_val, tz=UTC)
-                    return dt
+                    return datetime.fromtimestamp(sec_val, tz=UTC)
             except (ValueError, OSError):
                 pass
         return _parse_text_timestamp(stripped)
@@ -258,19 +224,13 @@ def infer_sql_type(values: list[Any]) -> str:
 
     # Check if all are integers
     if all(isinstance(v, int) and not isinstance(v, bool) for v in non_null):
-        max_pg_int = 2_147_483_647  # PostgreSQL INTEGER max
-        for v in non_null:
-            if isinstance(v, int) and abs(v) > max_pg_int:
-                return "BIGINT"
-        return "INTEGER"
+        return "BIGINT" if any(abs(v) > MAX_INTEGER for v in non_null) else "INTEGER"
 
     # Check if all are floats or ints
     if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in non_null):
         return "FLOAT"
 
     # Check if all look like timestamps
-    if all(isinstance(v, str) and parse_timestamp(v) for v in non_null):
-        return "TIMESTAMP"
     if all(parse_timestamp(v) for v in non_null):
         return "TIMESTAMP"
 

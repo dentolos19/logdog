@@ -17,15 +17,12 @@ from parsers.normalization import sanitize_db_value
 PAGE_ROWS = 5000
 
 TYPES = {
-    "uuid": "TEXT",
-    "string": "TEXT",
     "text": "TEXT",
     "integer": "INTEGER",
     "bigint": "INTEGER",
     "float": "REAL",
     "boolean": "INTEGER",
     "datetime": "TEXT",
-    "json": "TEXT",
     "bytea": "TEXT",
 }
 
@@ -88,38 +85,29 @@ def _column_sql(column: dict) -> str:
     name = column["name"]
     if name == "id":
         return f"{quote(name)} TEXT PRIMARY KEY NOT NULL"
-    column_type = column.get("type", "string")
-    if column_type not in TYPES:
-        raise ValueError(f"Unknown column type: {column_type}")
+    column_type = column["type"]
     parts = [quote(name), TYPES[column_type]]
     if column.get("nullable") is False:
         parts.append("NOT NULL")
     return " ".join(parts)
 
 
-def create_table(db: Database, table_name: str, schema: dict) -> dict:
-    """Create a parsed table and record its schema; raise `ValueError` if it already exists."""
+def create_table(db: Database, table_name: str, schema: dict) -> None:
+    """Create a parsed table and record its schema."""
     schema = _ensure_id_column(schema)
-    if (
-        db.execute("SELECT 1 FROM tables WHERE table_name=?", (table_name,)).first()
-        is not None
-    ):
-        raise ValueError(f"Table '{table_name}' already exists")
     columns = ", ".join(_column_sql(column) for column in schema["columns"])
     with db.batch() as batch:
-        batch.execute(f"CREATE TABLE IF NOT EXISTS {quote(table_name)} ({columns})")
+        batch.execute(f"CREATE TABLE {quote(table_name)} ({columns})")
         batch.execute(
             "INSERT INTO tables (table_name, schema_json) VALUES (?,?)",
             (table_name, json.dumps(schema)),
         )
-    return schema
 
 
-def drop_table(db: Database, table_name: str) -> bool:
+def drop_table(db: Database, table_name: str) -> None:
     with db.batch() as batch:
         batch.execute(f"DROP TABLE IF EXISTS {quote(table_name)}")
         batch.execute("DELETE FROM tables WHERE table_name=?", (table_name,))
-    return True
 
 
 def describe_table(db: Database, table_name: str) -> dict:
@@ -142,8 +130,8 @@ def _value(value: Any) -> Any:
     return value
 
 
-def insert_records(db: Database, table_name: str, records: list[dict]) -> list[str]:
-    """Insert rows in as few statements as D1's size limit allows; returns their IDs."""
+def insert_records(db: Database, table_name: str, records: list[dict]) -> None:
+    """Insert rows in as few statements as D1's size limit allows."""
     schema = describe_table(db, table_name)
     names = [column["name"] for column in schema["columns"]]
     rows = []
@@ -151,8 +139,6 @@ def insert_records(db: Database, table_name: str, records: list[dict]) -> list[s
         row = {name: _value(record[name]) for name in names if name in record}
         row["id"] = _normalize_record_id(record.get("id")) or uuid7()
         rows.append(row)
-    if not rows:
-        return []
     columns = ", ".join(quote(name) for name in names)
     values = ", ".join(f"value->>{_json_path(name)}" for name in names)
     with db.batch() as batch:
@@ -160,7 +146,6 @@ def insert_records(db: Database, table_name: str, records: list[dict]) -> list[s
             f"INSERT INTO {quote(table_name)} ({columns}) SELECT {values} FROM json_each(?)",
             rows,
         )
-    return [row["id"] for row in rows]
 
 
 def _json_path(name: str) -> str:
@@ -170,26 +155,17 @@ def _json_path(name: str) -> str:
     return "'" + name.replace("'", "''") + "'"
 
 
-def query_records(db: Database, table_name: str, limit: int = 100, offset: int = 0):
-    if (
-        db.execute("SELECT 1 FROM tables WHERE table_name=?", (table_name,)).first()
-        is None
-    ):
-        raise ValueError(f"Table '{table_name}' not found")
-    return [
-        dict(row)
-        for row in db.execute(
-            f"SELECT * FROM {quote(table_name)} LIMIT ? OFFSET ?",
-            (limit, offset),
-        )
-    ]
-
-
 def all_records(db: Database, table_name: str) -> list[dict]:
     """Every row in insertion order, read in pages so one response never has to hold a large table."""
     records: list[dict] = []
     while True:
-        page = query_records(db, table_name, PAGE_ROWS, len(records))
+        page = [
+            dict(row)
+            for row in db.execute(
+                f"SELECT * FROM {quote(table_name)} LIMIT ? OFFSET ?",
+                (PAGE_ROWS, len(records)),
+            )
+        ]
         records.extend(page)
         if len(page) < PAGE_ROWS:
             return records

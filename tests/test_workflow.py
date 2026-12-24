@@ -21,15 +21,11 @@ from routes import auth, logs
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 
 
-def run_now(process_id, group_id, file_inputs_json=None, file_ids_json=None):
-    orchestrator.run_parse_job(process_id, group_id, file_inputs_json, file_ids_json)
-
-
 class WorkflowTest(unittest.TestCase):
     def setUp(self):
         fixtures.reset()
         patches = [
-            mock.patch.object(logs, "enqueue_process", run_now),
+            mock.patch.object(logs, "enqueue_process", orchestrator.run_parse_job),
             mock.patch.object(
                 LlmEngine, "discover_schema_from_records", return_value=None
             ),
@@ -330,7 +326,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(process["status"], "failed")
         self.assertNotIn("secret", json.dumps(process))
         with mock.patch.object(
-            logs, "get_generative_model", side_effect=RuntimeError("secret detail")
+            logs, "GenerativeModel", side_effect=RuntimeError("secret detail")
         ):
             response = self.client.post(f"/logs/{group_id}/insights")
         self.assertEqual(response.status_code, 502)

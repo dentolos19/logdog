@@ -31,7 +31,7 @@ from openpyxl.chart import BarChart, Reference
 from openpyxl.styles import Font
 from pydantic import BaseModel, Field
 
-from lib.ai import get_generative_model
+from lib.ai import GenerativeModel
 from lib.database import (
     Database,
     Row,
@@ -40,8 +40,7 @@ from lib.database import (
     get_database,
     megabase,
 )
-from lib.megabase import all_records, count_rows, sample_rows
-from lib.megabase import describe_table as megabase_describe_table
+from lib.megabase import all_records, count_rows, describe_table, sample_rows
 from lib.sql import QueryValidationError, check_sqlite_query, prepare_query
 from lib.storage import delete_file, download_file, upload_file
 from parsers.extra_grouping import group_rows_by_extra
@@ -205,20 +204,14 @@ class ReportRequest(BaseModel):
     sections: list[ReportSectionRequest] = Field(max_length=20)
 
 
-_SQL_RESULT_LIMIT = 500
+QUERY_RESULT_LIMIT = 500
 
-_MAX_UPLOAD_FILES = int(os.environ.get("LOGDOG_MAX_UPLOAD_FILES", "20"))
-_MAX_UPLOAD_BYTES = int(
-    os.environ.get("LOGDOG_MAX_UPLOAD_BYTES", str(25 * 1024 * 1024))
-)
-_MAX_WORKBOOK_EXPORT_ROWS_PER_TABLE = int(
-    os.environ.get("LOGDOG_MAX_WORKBOOK_EXPORT_ROWS_PER_TABLE", "10000")
-)
+_MAX_UPLOAD_FILES = 20
+_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+_MAX_WORKBOOK_EXPORT_ROWS_PER_TABLE = 10_000
 # An Excel sheet holds 1,048,576 rows, one of them the header.
 _MAX_SHEET_ROWS = 1_048_575
-_MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE = int(
-    os.environ.get("LOGDOG_MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE", "1000")
-)
+_MAX_PROCESS_RESPONSE_RECORDS_PER_TABLE = 1000
 
 # Chat message limits.
 _MAX_PERSISTED_MESSAGES = 500
@@ -229,19 +222,8 @@ _MAX_MESSAGE_PAYLOAD_LENGTH = 700_000
 _MAX_CONTEXT_ROW_LENGTH = 2000
 _MAX_CONTEXT_LENGTH = 60_000
 
-
-QUERY_RESULT_LIMIT = _SQL_RESULT_LIMIT
-
 QUEUE_FAILED = "The file could not be queued for parsing. Try again."
 ALREADY_PARSING = "These files are already being parsed."
-
-
-def _quote_identifier(identifier: str) -> str:
-    if not identifier or "\x00" in identifier:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid table name."
-        )
-    return '"' + identifier.replace('"', '""') + '"'
 
 
 def _require_owned_table(database: Database, group_id: str, table_name: str) -> Row:
@@ -542,7 +524,7 @@ def delete_log_group(
         database=database, group_id=group_id, user_id=current_user.id
     )
 
-    # 1. Collect megabase table names and orphan asset IDs before cascade deletion
+    # Collect megabase table names and orphan asset IDs before cascade deletion
     table_names = [
         row.table
         for row in database.execute(
@@ -556,13 +538,13 @@ def delete_log_group(
         )
     }
 
-    # 2. Delete the group; foreign keys cascade to its files, tables, messages, processes, reports, and summaries
+    # Delete the group; foreign keys cascade to its files, tables, messages, processes, reports, and summaries
     database.execute("DELETE FROM log_groups WHERE id=?", (group.id,))
 
-    # 3. Drop its megabase tables, only now that nothing lists them
+    # Drop its megabase tables, only now that nothing lists them
     drop_tables(table_names)
 
-    # 4. Delete orphan storage assets that no log file references
+    # Delete orphan storage assets that no log file references
     if orphan_asset_ids:
         background_tasks.add_task(_delete_orphan_assets, list(orphan_asset_ids))
 
@@ -643,7 +625,7 @@ def _get_table_records(
 
 def _csv_value(value: Any) -> str:
     """The value as CSV text that a spreadsheet does not run as a formula."""
-    text = str(_serialize_record_value(value))
+    text = str(_export_value(value))
     if isinstance(value, str) and text.startswith(("=", "+", "-", "@", "\t", "\r")):
         try:
             float(text)
@@ -668,7 +650,7 @@ def _printable(value: Any) -> Any:
 
 def _sheet_value(worksheet: Any, value: Any) -> Any:
     """The value for a write-only sheet, where text that looks like a formula stays text."""
-    value = _printable(_serialize_record_value(value))
+    value = _printable(_export_value(value))
     if not isinstance(value, str) or not value.startswith("="):
         return value
     cell = WriteOnlyCell(worksheet, value=value)
@@ -694,14 +676,8 @@ def _sheet_title(name: str, taken: list[str]) -> str:
     return title
 
 
-def _serialize_record_value(value: Any) -> Any:
-    if value is None:
-        return ""
-    if isinstance(value, uuid.UUID):
-        return str(value)
-    if isinstance(value, (dict, list)):
-        return json.dumps(value, ensure_ascii=True)
-    return value
+def _export_value(value: Any) -> Any:
+    return "" if value is None else value
 
 
 def _normalize_level(value: Any) -> str:
@@ -720,38 +696,19 @@ def _extract_row_level(record: dict[str, Any]) -> str:
     return ""
 
 
-def _extract_row_timestamp(record: dict[str, Any]) -> datetime | None:
-    for key in ("timestamp", "ts", "time"):
-        value = record.get(key)
-        if value is None:
-            continue
-        text = str(value).strip()
-        if not text:
-            continue
-        normalized = text.replace("Z", "+00:00")
-        try:
-            parsed = datetime.fromisoformat(normalized)
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=UTC)
-            return parsed.astimezone(UTC)
-        except ValueError:
-            continue
-    return None
-
-
-def _coerce_datetime(raw_value: str | None) -> datetime | None:
-    if raw_value is None:
-        return None
-    normalized = raw_value.strip().replace("Z", "+00:00")
-    if normalized == "":
+def _parse_datetime(value: Any) -> datetime | None:
+    if value is None:
         return None
     try:
-        parsed = datetime.fromisoformat(normalized)
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=UTC)
-        return parsed.astimezone(UTC)
+        parsed = datetime.fromisoformat(str(value).strip())
     except ValueError:
         return None
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed
+
+
+def _extract_row_timestamp(record: dict[str, Any]) -> datetime | None:
+    parsed = (_parse_datetime(record.get(key)) for key in ("timestamp", "ts", "time"))
+    return next((value for value in parsed if value is not None), None)
 
 
 def _is_generated_id(value: Any) -> bool:
@@ -795,8 +752,8 @@ def _record_matches_filters(
             if expected_text not in actual_text:
                 return False
 
-    from_dt = _coerce_datetime(payload.timestamp_from)
-    to_dt = _coerce_datetime(payload.timestamp_to)
+    from_dt = _parse_datetime(payload.timestamp_from)
+    to_dt = _parse_datetime(payload.timestamp_to)
     if from_dt is not None or to_dt is not None:
         row_timestamp = _extract_row_timestamp(record)
         if row_timestamp is None:
@@ -889,7 +846,7 @@ def download_table_filtered(
 
     if export_format == "json":
         serialized = [
-            {k: _serialize_record_value(v) for k, v in record.items()}
+            {k: _export_value(v) for k, v in record.items()}
             for record in filtered_records
         ]
         content = json.dumps(serialized, ensure_ascii=True)
@@ -925,17 +882,17 @@ def delete_log_file_route(
         database=database, group_id=str(group.id), file_id=file_id
     )
 
-    # 1. Delete the file, its processes, and the records of its tables
+    # Delete the file, its processes, and the records of its tables
     table_names = file_table_names(database, log_file.id)
     with database.batch() as batch:
         forget_tables(batch, group.id, table_names)
         batch.execute("DELETE FROM log_processes WHERE file_id=?", (log_file.id,))
         batch.execute("DELETE FROM log_files WHERE id=?", (log_file.id,))
 
-    # 2. Drop its megabase tables, only now that nothing lists them
+    # Drop its megabase tables, only now that nothing lists them
     drop_tables(table_names)
 
-    # 3. Delete the underlying asset if no other files reference it
+    # Delete the underlying asset if no other files reference it
     delete_file(asset_id=log_file.asset_id, db=database)
 
     return MessageResponse(message="Log file deleted.")
@@ -1024,16 +981,8 @@ def upload_log_files(
 
         process_id: str | None = None
         try:
-            process_id = create_process(
-                group_id=str(group.id),
-                file_ids=[file_id],
-                file_id=file_id,
-            )
-            enqueue_process(
-                process_id=process_id,
-                group_id=str(group.id),
-                file_ids_json=json.dumps([file_id], ensure_ascii=True),
-            )
+            process_id = create_process(group.id, file_id)
+            enqueue_process(process_id)
             process_ids.append(process_id)
             outcomes.append(
                 FileProcessOutcomeResponse(
@@ -1046,11 +995,7 @@ def upload_log_files(
         except Exception:
             logger.exception("Failed to enqueue process for file %s", file_id)
             if process_id is not None:
-                mark_process_failed(
-                    process_id=process_id,
-                    group_id=str(group.id),
-                    message=QUEUE_FAILED,
-                )
+                mark_process_failed(process_id, QUEUE_FAILED)
             outcomes.append(
                 FileProcessOutcomeResponse(
                     file_id=file_id,
@@ -1171,23 +1116,13 @@ def create_entry_process(
     for file_id in selected_file_ids:
         process_id: str | None = None
         try:
-            process_id = create_process(
-                group_id=str(group.id), file_ids=[file_id], file_id=file_id
-            )
-            enqueue_process(
-                process_id=process_id,
-                group_id=str(group.id),
-                file_ids_json=json.dumps([file_id], ensure_ascii=True),
-            )
+            process_id = create_process(group.id, file_id)
+            enqueue_process(process_id)
             process_ids.append(process_id)
         except Exception:
             logger.exception("Failed to enqueue process for file %s", file_id)
             if process_id is not None:
-                mark_process_failed(
-                    process_id=process_id,
-                    group_id=str(group.id),
-                    message=QUEUE_FAILED,
-                )
+                mark_process_failed(process_id, QUEUE_FAILED)
             errors.append(f"{file_id}: {QUEUE_FAILED}")
 
     return ProcessEnqueuedResponse(
@@ -1297,7 +1232,7 @@ def _generate[Generated: BaseModel](
     prompt: str, schema: type[Generated], system_prompt: str
 ) -> Generated:
     try:
-        return get_generative_model().generate_structured(
+        return GenerativeModel().generate_structured(
             prompt, schema, system_prompt=system_prompt
         )
     except Exception as error:
@@ -1308,27 +1243,30 @@ def _generate[Generated: BaseModel](
         ) from error
 
 
-def _fetch_group_table_context(group_id: str, database: Database) -> str:
+def _group_context(
+    group_id: str, database: Database, rows_per_table: int, with_schema: bool = False
+) -> str:
+    """The first rows of each of a group's tables, for the AI model to read."""
     tables = _group_tables(database, group_id)
     if not tables:
         return "No parsed tables are available for this log group."
 
-    lines: list[str] = ["Available tables and sample rows:", ""]
+    lines: list[str] = ["Log data context:", ""]
     megabase_database = megabase()
     for table in tables:
         lines.append(f"Table: {table.table}")
-        lines.append(f"Schema: {table.schema}")
+        if with_schema:
+            lines.append(f"Schema: {table.schema}")
         try:
-            rows = sample_rows(megabase_database, table.table, 5)
+            rows = sample_rows(megabase_database, table.table, rows_per_table)
             columns = list(rows[0]) if rows else []
             lines.append(f"Columns: {', '.join(columns)}")
             lines.append(f"Sample rows ({len(rows)}):")
             lines.extend(_context_row(row) for row in rows)
-            lines.append("")
         except Exception:
-            logger.exception("logs operation failed")
-            lines.append("Could not sample rows.")
-            lines.append("")
+            logger.exception("Could not read table %s", table.table)
+            lines.append("Could not read table.")
+        lines.append("")
 
     return "\n".join(lines)[:_MAX_CONTEXT_LENGTH]
 
@@ -1353,14 +1291,16 @@ def stream_chat(
     group = _require_owned_group(
         database=database, group_id=group_id, user_id=current_user.id
     )
-    table_context = _fetch_group_table_context(str(group.id), database)
+    table_context = _group_context(
+        group.id, database, rows_per_table=5, with_schema=True
+    )
     group_name = (group.name or "").strip().replace("\n", " ")[
         :120
     ] or f"log group {group_id}"
 
     system_prompt = _build_chat_system_prompt(group_name)
 
-    model = get_generative_model()
+    model = GenerativeModel()
     messages: list[tuple[str, str]] = [("system", system_prompt)]
 
     # Inject table context as a clearly delimited user message rather than
@@ -1389,30 +1329,6 @@ def stream_chat(
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
-
-
-def _fetch_group_rows_for_report(group_id: str, database: Database) -> str:
-    tables = _group_tables(database, group_id)
-    if not tables:
-        return "No parsed tables are available for this log group."
-
-    lines: list[str] = ["Log data context:", ""]
-    megabase_database = megabase()
-    for table in tables:
-        lines.append(f"Table: {table.table}")
-        try:
-            rows = sample_rows(megabase_database, table.table, 10)
-            columns = list(rows[0]) if rows else []
-            lines.append(f"Columns: {', '.join(columns)}")
-            lines.append(f"Sample rows ({len(rows)}):")
-            lines.extend(_context_row(row) for row in rows)
-            lines.append("")
-        except Exception:
-            logger.exception("logs operation failed")
-            lines.append("Could not read table.")
-            lines.append("")
-
-    return "\n".join(lines)[:_MAX_CONTEXT_LENGTH]
 
 
 class GroupStatsResponse(BaseModel):
@@ -1478,7 +1394,7 @@ def get_group_stats(
             table_row_counts[table.table] = row_count
             total_rows += row_count
         except Exception:
-            logger.exception("logs operation failed")
+            logger.exception("Could not count the rows of table %s", table.table)
             table_row_counts[table.table] = 0
 
     return GroupStatsResponse(
@@ -1502,7 +1418,7 @@ def generate_insights(
     group = _require_owned_group(
         database=database, group_id=group_id, user_id=current_user.id
     )
-    context = _fetch_group_rows_for_report(str(group.id), database)
+    context = _group_context(group.id, database, rows_per_table=10)
 
     system_prompt = (
         "You are an expert log analyst. Analyze the provided log data and generate a structured insight report. "
@@ -1556,7 +1472,7 @@ def _fetch_table_rows_for_summary(table_name: str) -> str:
     database = megabase()
     # Fetch schema
     try:
-        schema = megabase_describe_table(database, table_name)
+        schema = describe_table(database, table_name)
     except ValueError:
         return f"Table '{table_name}' not found in the megabase."
 
@@ -1582,7 +1498,7 @@ def _fetch_table_rows_for_summary(table_name: str) -> str:
         lines.append(f"Sample rows ({len(rows)}):")
         lines.extend(_context_row(row) for row in rows)
     except Exception:
-        logger.exception("logs operation failed")
+        logger.exception("Could not read table %s", table_name)
         lines.append("Could not read rows.")
 
     return "\n".join(lines)[:_MAX_CONTEXT_LENGTH]
@@ -1697,33 +1613,28 @@ def execute_group_query(
     try:
         # Parsed tables live in their own D1 database, so a query can never reach accounts or other groups'
         # metadata. The validator and SQLite's own compiler both limit it to reading this group's tables.
-        sql_text = prepare_query(
-            sql_text, set(tables), "main", "sqlite", QUERY_RESULT_LIMIT
-        )
+        sql_text = prepare_query(sql_text, set(tables), QUERY_RESULT_LIMIT)
         check_sqlite_query(sql_text, tables)
         raw_rows = megabase().execute(sql_text).all()
         elapsed_ms = (time.monotonic() - start_time) * 1000
 
         columns = [str(col) for col in raw_rows[0]] if raw_rows else []
-        serializable_rows: list[list[Any]] = []
-        for row in raw_rows:
-            serializable_row: list[Any] = []
-            for value in row.values():
-                if isinstance(value, (dict, list)):
-                    serializable_row.append(json.dumps(value, ensure_ascii=True))
-                elif hasattr(value, "isoformat"):
-                    serializable_row.append(value.isoformat())
-                else:
-                    serializable_row.append(value)
-            serializable_rows.append(serializable_row)
+        # D1 returns a binary value as an array of its bytes.
+        rows = [
+            [
+                json.dumps(value) if isinstance(value, list) else value
+                for value in row.values()
+            ]
+            for row in raw_rows
+        ]
 
         return QueryResponse(
             status="ok",
             columns=columns,
-            rows=serializable_rows,
-            row_count=len(raw_rows),
+            rows=rows,
+            row_count=len(rows),
             execution_time_ms=round(elapsed_ms, 2),
-            message=f"Returned {len(serializable_rows)} of {len(raw_rows)} rows.",
+            message=f"Returned {len(rows)} of {len(rows)} rows.",
         )
     except QueryValidationError as error:
         return QueryResponse(status="error", message=str(error))
@@ -1891,23 +1802,12 @@ def generate_workbook_report(
 
             worksheet.append(columns)
             for row in rows:
-                row_values = []
-                for value in row.values():
-                    if value is None:
-                        row_values.append("")
-                    elif isinstance(value, (dict, list)):
-                        row_values.append(json.dumps(value, ensure_ascii=True))
-                    elif isinstance(value, datetime):
-                        # Excel does not support timezone-aware datetimes
-                        row_values.append(value.replace(tzinfo=None))
-                    elif isinstance(value, str) and value.startswith("0000-00-00"):
-                        row_values.append("")
-                    else:
-                        row_values.append(_printable(value))
-                worksheet.append(row_values)
+                worksheet.append(
+                    [_printable(_export_value(value)) for value in row.values()]
+                )
             _store_formulas_as_text(worksheet)
         except Exception:
-            logger.exception("logs operation failed")
+            logger.exception("Could not export table %s", table.table)
             worksheet.append(["This table could not be loaded."])
     _store_formulas_as_text(summary_sheet)
 

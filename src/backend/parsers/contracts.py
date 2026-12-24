@@ -29,7 +29,6 @@ class TableDefinition(BaseModel):
     table_name: str
     display_name: str = ""
     columns: list[ColumnDefinition]
-    ddl: str
 
 
 class ParserPipelineResult(BaseModel):
@@ -39,10 +38,6 @@ class ParserPipelineResult(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     confidence: float = Field(ge=0.0, le=1.0, default=1.0)
     diagnostics: dict[str, Any] = Field(default_factory=dict)
-
-    @property
-    def row_counts(self) -> dict[str, int]:
-        return {table_name: len(rows) for table_name, rows in self.records.items()}
 
 
 class FileClassification(BaseModel):
@@ -159,13 +154,10 @@ class AiExtractionBatch(BaseModel):
 class AiExtractionDiagnostics(BaseModel):
     """Diagnostics for AI-powered parser runs."""
 
-    model: str = ""
     prompt_version: str = ""
-    schema_cache_hit: bool = False
     schema_confidence: float = 0.0
     batch_count: int = 0
     total_rows: int = 0
-    failed_batch_count: int = 0
     repair_batch_count: int = 0
     average_confidence: float = 0.0
     fallback_reason: str = ""
@@ -174,46 +166,10 @@ class AiExtractionDiagnostics(BaseModel):
     confidence_formula_version: str = ""
 
 
-def _quote_identifier(name: str) -> str:
-    escaped = name.replace('"', '""')
-    return f'"{escaped}"'
-
-
-def build_ddl(table_name: str, columns: list[ColumnDefinition]) -> str:
-    safe_table = _quote_identifier(table_name)
-    column_definitions: list[str] = []
-
-    for column in columns:
-        safe_name = _quote_identifier(column.name)
-        parts = [safe_name, column.sql_type]
-        if column.primary_key:
-            if column.sql_type.upper() in {"INTEGER", "INT", "BIGINT"}:
-                parts = [
-                    safe_name,
-                    "INTEGER PRIMARY KEY",
-                ]
-            else:
-                parts.append("PRIMARY KEY")
-        if not column.nullable and not column.primary_key:
-            parts.append("NOT NULL")
-        column_definitions.append("    " + " ".join(parts))
-
-    columns_sql = ",\n".join(column_definitions)
-    return f"CREATE TABLE IF NOT EXISTS {safe_table} (\n{columns_sql}\n);"
-
-
-def make_display_name(parser_key: str, file_id: str | None, filename: str) -> str:
-    base_name = Path(filename).stem
-    if ":" in base_name:
-        base_name = base_name.split(":")[-1]
-
-    # When only one parser exists (AI Universal), don't label the display name
-    if parser_key == "ai_universal":
-        return base_name.replace("_", " ").title()
-
-    name_parts = [part for part in [base_name, parser_key] if part]
-    combined = " ".join(name_parts)
-    return combined.replace("_", " ").title()
+def make_display_name(filename: str, parser: str = "") -> str:
+    """A readable table name from the file's name, and the parser's when it was not the AI parser."""
+    base_name = Path(filename).stem.split(":")[-1]
+    return " ".join(filter(None, (base_name, parser))).replace("_", " ").title()
 
 
 def make_megabase_table_name() -> str:

@@ -27,16 +27,14 @@ from routes import logs
 
 class ArchiveTests(unittest.TestCase):
     def test_universal_parser_retains_records_without_an_ai_schema(self):
-        files = [
-            FileInput(
-                filename="events.csv", content="message,count\nstarted,1\nfinished,2\n"
-            )
-        ]
-        classification = LogPreprocessorService().classify(files)
+        file = FileInput(
+            filename="events.csv", content="message,count\nstarted,1\nfinished,2\n"
+        )
+        classification = LogPreprocessorService().classify([file])
         with patch(
             "parsers.llm.LlmEngine.discover_schema_from_records", return_value=None
         ):
-            result = UniversalAIParser().parse(files, classification)
+            result = UniversalAIParser().parse(file, classification)
         self.assertEqual(len(result.table_definitions), 1)
         rows = next(iter(result.records.values()))
         self.assertEqual(len(rows), 2)
@@ -52,12 +50,12 @@ class ArchiveTests(unittest.TestCase):
         content = (root / "samples" / shown["file"]).read_text()
         self.assertEqual(shown["lines"], content.splitlines())
 
-        files = [FileInput(filename=shown["file"], content=content)]
+        file = FileInput(filename=shown["file"], content=content)
         with patch(
             "parsers.llm.LlmEngine.discover_schema_from_records", return_value=None
         ):
             result = UniversalAIParser().parse(
-                files, LogPreprocessorService().classify(files)
+                file, LogPreprocessorService().classify([file])
             )
         rows = []
         for row in next(iter(result.records.values())):
@@ -71,16 +69,14 @@ class ArchiveTests(unittest.TestCase):
 
     def test_the_same_field_gets_one_column(self):
         """The message and the raw line of a key-value log are the same text, so each field was found twice."""
-        files = [
-            FileInput(
-                filename="trace.log", content="tool=A status=OK\ntool=B status=OK\n"
-            )
-        ]
+        file = FileInput(
+            filename="trace.log", content="tool=A status=OK\ntool=B status=OK\n"
+        )
         with patch(
             "parsers.llm.LlmEngine.discover_schema_from_records", return_value=None
         ):
             result = UniversalAIParser().parse(
-                files, LogPreprocessorService().classify(files)
+                file, LogPreprocessorService().classify([file])
             )
         columns = [column.name for column in result.table_definitions[0].columns]
         self.assertEqual(

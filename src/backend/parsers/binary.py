@@ -1,14 +1,13 @@
 """Binary file detection, safe decoding, and string extraction utilities.
 
 Provides heuristics for distinguishing binary data from text content,
-safe fallback decoding for mixed text, and printable-string extraction
+and printable-string extraction
 (similar to the UNIX ``strings`` utility) for embedded human-readable text.
 """
 
 from __future__ import annotations
 
 import hashlib
-from typing import Any
 
 # Thresholds for binary detection
 NUL_BYTE_RATIO_THRESHOLD = 0.05  # >5% NUL bytes → likely binary
@@ -143,39 +142,24 @@ TEXT_LIKE_EXTENSIONS: frozenset[str] = frozenset(
 
 def is_probably_binary(
     raw_bytes: bytes,
-    filename: str = "",
-    mime_type: str | None = None,
+    filename: str,
 ) -> bool:
     """Determine whether *raw_bytes* is likely binary (not human-readable text).
 
-    Uses a combination of file extension, MIME type, NUL byte ratio,
-    high-bit ratio, control-character ratio, and magic-byte detection.
+    Uses the file extension, then the ratios of NUL bytes, high bits, and
+    control characters.
     """
-    # Fast path: known binary extension
-    if filename:
-        ext = _get_extension(filename)
-        if ext in TEXT_LIKE_EXTENSIONS:
-            return False
-        if ext in EXTENSION_BINARY_SET:
-            return True
-
-    # Fast path: known binary MIME type
-    if mime_type:
-        if mime_type.startswith("text/"):
-            return False
-        if mime_type in (
-            "application/octet-stream",
-            "application/x-binary",
-            "application/x-msdownload",
-        ):
-            return True
-
     if not raw_bytes:
         return False
 
-    length = len(raw_bytes)
-    if length == 0:
+    # Fast path: known extension
+    ext = _get_extension(filename)
+    if ext in TEXT_LIKE_EXTENSIONS:
         return False
+    if ext in EXTENSION_BINARY_SET:
+        return True
+
+    length = len(raw_bytes)
 
     # Count byte categories
     nul_count = 0
@@ -217,9 +201,6 @@ def detect_magic(raw_bytes: bytes) -> tuple[str, str]:
     the first 4 raw bytes are returned as *magic_hex* and
     ``"unknown"`` as the label.
     """
-    if not raw_bytes:
-        return ("", "empty")
-
     # Try known magic patterns (longest first)
     for magic, label in sorted(KNOWN_MAGIC.items(), key=lambda x: -len(x[0])):
         if raw_bytes.startswith(magic):
@@ -232,12 +213,11 @@ def detect_magic(raw_bytes: bytes) -> tuple[str, str]:
 
 def extract_printable_strings(
     raw_bytes: bytes,
-    min_length: int = MIN_STRING_LENGTH,
 ) -> list[str]:
     """Extract contiguous printable ASCII strings from *raw_bytes*.
 
     Similar to the UNIX ``strings`` utility. Returns list of strings
-    of length >= *min_length*.
+    of at least *MIN_STRING_LENGTH* characters.
     """
     strings: list[str] = []
     current: list[str] = []
@@ -247,62 +227,21 @@ def extract_printable_strings(
         if 32 <= byte <= 126 or byte == 9:
             current.append(chr(byte))
         else:
-            if len(current) >= min_length:
+            if len(current) >= MIN_STRING_LENGTH:
                 strings.append("".join(current))
             current = []
 
-    if len(current) >= min_length:
+    if len(current) >= MIN_STRING_LENGTH:
         strings.append("".join(current))
 
     return strings
 
 
-def extract_printable_text(
-    raw_bytes: bytes,
-    min_length: int = MIN_STRING_LENGTH,
-    separator: str = "\n",
-) -> str:
-    """Extract printable strings and join them into a text block."""
-    return separator.join(extract_printable_strings(raw_bytes, min_length))
-
-
 def preview_hex(raw_bytes: bytes, max_bytes: int = HEX_PREVIEW_LENGTH) -> str:
     """Return a space-separated hex preview of the first *max_bytes*."""
-    if not raw_bytes:
-        return ""
-    preview = raw_bytes[:max_bytes]
-    return preview.hex(" ")
+    return raw_bytes[:max_bytes].hex(" ")
 
 
 def sha256_bytes(raw_bytes: bytes) -> str:
     """Return the SHA-256 hex digest of *raw_bytes*."""
     return hashlib.sha256(raw_bytes).hexdigest()
-
-
-def binary_metadata(
-    raw_bytes: bytes,
-    filename: str = "",
-    mime_type: str | None = None,
-) -> dict[str, Any]:
-    """Return a metadata dict for binary data.
-
-    Includes byte length, SHA-256, magic bytes, and whether the
-    data is classified as binary.
-    """
-    if not raw_bytes:
-        return {
-            "byte_length": 0,
-            "is_binary": False,
-        }
-
-    magic_hex, magic_label = detect_magic(raw_bytes)
-    is_binary = is_probably_binary(raw_bytes, filename, mime_type)
-
-    return {
-        "byte_length": len(raw_bytes),
-        "sha256": sha256_bytes(raw_bytes),
-        "magic_hex": magic_hex,
-        "magic_label": magic_label,
-        "is_binary": is_binary,
-        "has_nul": b"\x00" in raw_bytes,
-    }

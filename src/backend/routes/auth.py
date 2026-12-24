@@ -174,12 +174,6 @@ def decode_token_payload(
     return payload
 
 
-def decode_token(token: str, expected_type: str, database: Database | None = None):
-    payload = decode_token_payload(token, expected_type, database)
-    subject = str(payload.get("sub") or "")
-    return subject
-
-
 def _record_revocation(payload: dict, database: Database) -> bool:
     """Revoke a refresh token once; returns False when it was already revoked or has expired."""
     expires_at = datetime.fromtimestamp(payload["exp"], tz=UTC)
@@ -233,8 +227,8 @@ def get_current_user(
             detail="Missing authorization token.",
         )
 
-    user_id = decode_token(credentials.credentials, expected_type="access")
-    user = _find_user(database, "id", user_id.lower())
+    payload = decode_token_payload(credentials.credentials, expected_type="access")
+    user = _find_user(database, "id", str(payload["sub"]).lower())
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found."
@@ -298,10 +292,9 @@ def login(payload: LoginRequest, database: Database = Depends(get_database)):
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials."
         )
 
-    user_id = str(user.id)
     return TokenResponse(
-        access_token=create_access_token(subject=user_id),
-        refresh_token=create_refresh_token(subject=user_id),
+        access_token=create_access_token(subject=user.id),
+        refresh_token=create_refresh_token(subject=user.id),
     )
 
 
@@ -310,22 +303,20 @@ def refresh(payload: RefreshRequest, database: Database = Depends(get_database))
     token_payload = decode_token_payload(
         payload.refresh_token, expected_type="refresh", database=database
     )
-    user_id = str(token_payload["sub"])
-    user = _find_user(database, "id", user_id.lower())
+    user = _find_user(database, "id", str(token_payload["sub"]).lower())
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found."
         )
 
-    normalized_user_id = str(user.id)
     if not _record_revocation(token_payload, database):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token has been revoked.",
         )
     return TokenResponse(
-        access_token=create_access_token(subject=normalized_user_id),
-        refresh_token=create_refresh_token(subject=normalized_user_id),
+        access_token=create_access_token(subject=user.id),
+        refresh_token=create_refresh_token(subject=user.id),
     )
 
 

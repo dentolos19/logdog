@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from parsers.binary import extract_printable_strings, is_probably_binary
+from parsers.binary import extract_printable_strings
 from parsers.contracts import (
     BINARY_PARSER_KEY,
     INGESTION_SCHEMA_VERSION,
@@ -240,13 +240,10 @@ def _compute_file_format_confidence(lines: list[str]) -> tuple[float, dict[str, 
 class FileInput(BaseModel):
     file_id: str | None = None
     filename: str
-    content: str
-    raw_bytes: bytes | None = None
+    # Text files have content, and binary files keep their bytes.
+    content: str = ""
+    raw_bytes: bytes = b""
     is_binary: bool = False
-    encoding: str | None = None
-    mime_type: str | None = None
-    byte_length: int | None = None
-    sha256: str | None = None
 
 
 class LogPreprocessorService:
@@ -263,8 +260,7 @@ class LogPreprocessorService:
     def classify(self, files: list[FileInput]) -> ClassificationResult:
         """Classify all files as universal AI-parsable or binary format.
 
-        Binary files (detected by extension, MIME type, or byte heuristics)
-        are classified as ``binary`` format and routed to the binary parser.
+        Binary files are classified as ``binary`` format and routed to the binary parser.
         All other files are classified as ``ai_universal``.
 
         Confidence is computed from observable file quality signals.
@@ -279,22 +275,9 @@ class LogPreprocessorService:
         }
 
         for file_input in files:
-            # Binary detection
-            raw_bytes = file_input.raw_bytes
-            if raw_bytes is not None:
-                is_binary = file_input.is_binary or is_probably_binary(
-                    raw_bytes, file_input.filename, file_input.mime_type
-                )
-            else:
-                is_binary = file_input.is_binary
-
-            if is_binary:
+            if file_input.is_binary:
                 has_binary = True
-                if raw_bytes:
-                    strings = extract_printable_strings(raw_bytes)
-                    line_count = len(strings)
-                else:
-                    line_count = 0
+                line_count = len(extract_printable_strings(file_input.raw_bytes))
 
                 file_classifications.append(
                     FileClassification(

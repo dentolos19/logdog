@@ -12,9 +12,8 @@ class QueryValidationTests(unittest.TestCase):
     def setUp(self):
         self.allowed = {"owned"}
 
-    def prepare(self, query: str, dialect: str = "postgresql") -> str:
-        schema = "main" if dialect == "sqlite" else "public"
-        return prepare_query(query, self.allowed, schema, dialect, 2)
+    def prepare(self, query: str) -> str:
+        return prepare_query(query, self.allowed, 2)
 
     def test_rejects_hidden_relations_and_writes(self):
         queries = [
@@ -52,7 +51,7 @@ class QueryValidationTests(unittest.TestCase):
         ]
         for query in queries:
             with self.subTest(query=query), self.assertRaises(QueryValidationError):
-                self.prepare(query, "sqlite")
+                self.prepare(query)
 
     def test_sqlite_compiler_only_accepts_reads_of_the_given_tables(self):
         tables = {"owned": ["kind", "value"]}
@@ -97,7 +96,7 @@ class QueryValidationTests(unittest.TestCase):
                 "INSERT INTO owned VALUES (?, ?)", [("a", 1), ("b", 2), ("c", 3)]
             )
             rows = database.execute(
-                self.prepare("SELECT kind FROM owned ORDER BY value", "sqlite")
+                self.prepare("SELECT kind FROM owned ORDER BY value")
             ).fetchall()
             self.assertEqual(rows, [("a",), ("b",)])
 
@@ -111,8 +110,7 @@ class QueryValidationTests(unittest.TestCase):
             prepared = self.prepare(
                 """SELECT strftime('%Y', ts) AS year, date(ts) AS day, ifnull(kind, '-') AS kind,
                 json_extract(data, '$.n') AS n, data ->> 'n' AS m, group_concat(kind, ',') AS kinds
-                FROM owned GROUP BY ts, kind, data""",
-                "sqlite",
+                FROM owned GROUP BY ts, kind, data"""
             )
             rows = database.execute(prepared).fetchall()
             self.assertEqual(rows, [("2026", "2026-12-20", "a", 1, 1, "a")])

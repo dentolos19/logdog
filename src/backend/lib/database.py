@@ -13,14 +13,13 @@ import os
 import re
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 import requests
 
@@ -39,10 +38,6 @@ def timestamp(value: datetime) -> str:
     return (
         value.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     )
-
-
-def now() -> str:
-    return timestamp(datetime.now(UTC))
 
 
 class DataError(RuntimeError):
@@ -68,8 +63,6 @@ def bind(value: Any) -> Any:
         return timestamp(value)
     if isinstance(value, date):
         return value.isoformat()
-    if isinstance(value, UUID):
-        return str(value)
     if isinstance(value, dict | list | tuple):
         return json.dumps(
             finite(value), allow_nan=False, separators=(",", ":"), default=_json
@@ -82,8 +75,6 @@ def _json(value: Any) -> Any:
         return timestamp(value)
     if isinstance(value, date):
         return value.isoformat()
-    if isinstance(value, UUID):
-        return str(value)
     if isinstance(value, bytes):
         return value.hex()
     raise TypeError(f"Unsupported JSON value: {type(value).__name__}")
@@ -278,20 +269,16 @@ class Batch:
 
     def __init__(self):
         self.statements: list[Statement] = []
-        self.results: list[Result] = []
-        # Called when the batch fails, to raise a specific error, such as a missing row, instead of the SQL error.
-        self.explain: list[Callable[[], None]] = []
 
-    def execute(self, sql: str, params: Sequence[Any] = ()) -> int:
-        """Queue a statement and return its index in `results`."""
+    def execute(self, sql: str, params: Sequence[Any] = ()):
+        """Queue a statement."""
         self.statements.append(Statement(sql, tuple(params)))
-        return len(self.statements) - 1
 
     def guard(self, condition: str, params: Sequence[Any] = ()):
         """Abort the whole batch unless `condition` holds when the batch runs.
 
         SQLite has no `RAISE` outside triggers, so a failed condition passes invalid text to `json()`; the SQL
-        error rolls the batch back. This replaces Postgres's `SELECT ... FOR UPDATE` checks.
+        error rolls the batch back.
         """
         self.execute(
             f"SELECT json(CASE WHEN ({condition}) THEN '1' ELSE 'guard failed' END) AS held",
@@ -317,17 +304,8 @@ class Database:
     def batch(self):
         batch = Batch()
         yield batch
-        if not batch.statements:
-            return
-        try:
-            results = self.backend.batch(batch.statements)
-        except SqlError:
-            for explain in batch.explain:
-                explain()
-            raise
-        batch.results = [
-            Result(rows, changes, self.decoded) for rows, changes in results
-        ]
+        if batch.statements:
+            self.backend.batch(batch.statements)
 
 
 def data_url() -> str:

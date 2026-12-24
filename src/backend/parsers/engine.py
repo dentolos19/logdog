@@ -4,7 +4,6 @@ import csv
 import io
 import json
 import logging
-import os
 import re
 import time
 
@@ -27,27 +26,25 @@ from parsers.contracts import (
     BINARY_OVERFLOW_COLUMN,
     BINARY_PARSER_KEY,
     AiExtractionDiagnostics,
-    AiSchemaPlan,
     ClassificationResult,
     ColumnDefinition,
     ParserPipelineResult,
     TableDefinition,
-    build_ddl,
     make_display_name,
     make_megabase_table_name,
 )
 from parsers.extra_grouping import group_rows_by_extra
-from parsers.llm import MAX_RECORDS_LENGTH
+from parsers.llm import MAX_RECORDS_LENGTH, LlmEngine
 from parsers.normalization import (
     coerce_scalar,
     infer_log_level,
     infer_sql_type,
     normalize_iso_timestamp,
+    parse_timestamp,
     sanitize_identifier,
     unique_identifier,
 )
 from parsers.preprocessor import FileInput
-from parsers.registry import ParserPipeline
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +52,7 @@ logger = logging.getLogger(__name__)
 AI_PARSER_PROMPT_VERSION = "2.0.0"
 
 # The AI calls one parse job may make to extract rows. Records beyond them are read without the AI.
-MAX_AI_BATCHES = int(os.environ.get("LOGDOG_MAX_AI_BATCHES", "100"))
+MAX_AI_BATCHES = 100
 AI_BATCH_RECORDS = 20
 # The container sleeps after ten minutes without requests, which would interrupt a longer job.
 MAX_AI_SECONDS = 480
@@ -403,14 +400,12 @@ def _reconstruct_csv_row(dialect: type[csv.Dialect], row: dict[str, str]) -> str
     """Reconstruct a raw CSV line from a dict row."""
     fieldnames = list(row.keys())
     try:
-        import io as _io
-
-        buf = _io.StringIO()
+        buf = io.StringIO()
         writer = csv.writer(buf, dialect=dialect)
         writer.writerow([row.get(f, "") for f in fieldnames])
         return buf.getvalue().rstrip("\r\n")
     except Exception:
-        logger.exception("engine operation failed")
+        logger.exception("Could not rebuild a CSV row")
         return str(row)
 
 
@@ -476,8 +471,7 @@ def _find_xml_row_grain(
     # Count tag occurrences among this element's direct children
     child_tags: dict[str, list[ET.Element]] = {}
     for child in element:
-        if child.tag not in ("#text", "#comment"):
-            child_tags.setdefault(child.tag, []).append(child)
+        child_tags.setdefault(child.tag, []).append(child)
 
     for tag, children in child_tags.items():
         if len(children) >= _XML_ROW_GRAIN_MIN_COUNT:
@@ -485,10 +479,9 @@ def _find_xml_row_grain(
 
     # Recurse into containers that look like they wrap a repeated element
     for child in element:
-        if child.tag not in ("#text", "#comment"):
-            result = _find_xml_row_grain(child)
-            if result[0] is not None:
-                return result
+        result = _find_xml_row_grain(child)
+        if result[0] is not None:
+            return result
 
     return None, None
 
@@ -498,7 +491,6 @@ def _collect_xml_context_from_root(
     grain_tag: str,
     grain_parent: ET.Element,
     context: dict[str, Any],
-    seen_tags: set[str] | None = None,
 ) -> None:
     """Walk the tree from *root* down, collecting singleton scalar values
     that are NOT part of the row-grain subtree.
@@ -506,36 +498,19 @@ def _collect_xml_context_from_root(
     This collects ancestor sibling context (e.g. ToolID/MachineID from Header)
     without needing parent references.
     """
-    if seen_tags is None:
-        seen_tags = set()
+    seen_tags: set[str] = set()
 
-    def _walk(
-        element: ET.Element,
-        inside_grain_container: bool,
-    ) -> None:
+    def _walk(element: ET.Element) -> None:
         for child in element:
-            if child.tag in ("#text", "#comment"):
-                continue
-
             # If we're at the grain_parent level, skip the grain container
             if element is grain_parent and child.tag == grain_tag:
                 continue
 
-            # If we're inside the grain container but not at the grain level,
-            # skip children of the grain parent that are not the grain itself
-            # (they are handled separately)
-            if inside_grain_container and element.tag == grain_tag:
-                # Don't descend into grain instances
-                continue
-
             has_text = child.text is not None and child.text.strip()
-            has_element_children = any(
-                c.tag not in ("#text", "#comment") for c in child
-            )
 
-            if has_element_children:
+            if len(child) > 0:
                 # Container — recurse
-                _walk(child, inside_grain_container)
+                _walk(child)
             elif has_text and child.tag not in seen_tags:
                 key = _xml_tag_to_snake(child.tag)
                 context[key] = child.text.strip()
@@ -554,7 +529,7 @@ def _collect_xml_context_from_root(
                 if key not in context:
                     context[key] = attr_value
 
-    _walk(root, inside_grain_container=False)
+    _walk(root)
 
 
 def _flatten_xml_element_into(
@@ -568,10 +543,8 @@ def _flatten_xml_element_into(
 
     # Scalar child elements
     for child in element:
-        if child.tag in ("#text", "#comment"):
-            continue
         has_text = child.text is not None and child.text.strip()
-        has_element_children = any(c.tag not in ("#text", "#comment") for c in child)
+        has_element_children = len(child) > 0
         if has_text and not has_element_children:
             # Leaf element with text
             key = _xml_tag_to_snake(child.tag)
@@ -607,7 +580,7 @@ def _xml_element_summary(element: ET.Element) -> str:
     for attr_name, attr_value in element.attrib.items():
         parts.append(f"{attr_name}={attr_value}")
     for child in element:
-        if child.tag not in ("#text", "#comment") and child.text and child.text.strip():
+        if child.text and child.text.strip():
             parts.append(f"{_xml_tag_to_snake(child.tag)}={child.text.strip()}")
     if parts:
         return f"{element.tag}: " + ", ".join(parts)
@@ -644,54 +617,33 @@ def _xml_tag_to_snake(tag: str) -> str:
     return result
 
 
-def _parse_embedded_payload(record: dict[str, Any]) -> dict[str, Any] | None:
-    """Parse the *message* cell of a record if it contains embedded JSON.
-
-    Returns a dict of fields extracted from the JSON payload, or *None*.
-    The original message is preserved in ``raw_message``.
-    """
-    msg = record.get("message", "")
-    if not msg or not isinstance(msg, str):
-        return None
-
-    stripped = msg.strip()
-
-    # CSV may have already unescaped JSON, or the JSON is stored with CSV
-    # double-double-quoting.  Try raw parse first.
-    payload = _try_json_parse(stripped)
-    if payload is not None:
-        return payload
-
-    # If the JSON was CSV-escaped (double-quotes doubled), here it has been
-    # read by csv.DictReader which already unescaped "" -> ".  So the JSON
-    # in the cell should already be valid JSON.  If it still fails, the cell
-    # is not JSON at all.
-    return None
-
-
-def _try_json_parse(text: str) -> dict[str, Any] | None:
-    """Try to parse *text* as a JSON object, with some leniency."""
-    # Strip outer quotes if they survived CSV unescaping
-    t = text.strip()
-    if (t.startswith('"') and t.endswith('"')) or (
-        t.startswith("'") and t.endswith("'")
+def _unquote(text: str) -> str:
+    """Strip one pair of outer quotes, which can survive CSV unescaping."""
+    if (text.startswith('"') and text.endswith('"')) or (
+        text.startswith("'") and text.endswith("'")
     ):
-        t = t[1:-1]
-    if not (t.startswith(("{", "["))):
+        return text[1:-1]
+    return text
+
+
+def _load_embedded_json(text: str) -> Any:
+    """Read *text* as JSON, or the object inside it, or return *None*."""
+    if not text.startswith(("{", "[")):
         return None
     try:
-        data = json.loads(t, strict=False)
+        return json.loads(text, strict=False)
     except (ValueError, RecursionError):
-        # Try finding JSON inside the text
-        try:
-            start = t.index("{")
-            end = t.rindex("}") + 1
-            data = json.loads(t[start:end], strict=False)
-        except (ValueError, RecursionError):
-            return None
-    if isinstance(data, dict):
-        return _flatten_json_object(data, prefix="")
-    return None
+        pass
+    try:
+        return json.loads(text[text.index("{") : text.rindex("}") + 1], strict=False)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _parse_json_message(message: str) -> dict[str, Any]:
+    """The fields of a record's message when it holds a JSON object."""
+    data = _load_embedded_json(_unquote(message.strip()))
+    return _flatten_json_object(data) if isinstance(data, dict) else {}
 
 
 # ── Shared helpers ──────────────────────────────────────────────────────
@@ -822,26 +774,7 @@ def _extract_child_tables(
 
 def _parse_embedded_json(cell: str) -> dict[str, Any] | None:
     """Parse a cell containing embedded JSON. Returns extracted fields or None."""
-    cell = cell.strip()
-    if not cell:
-        return None
-    if (cell.startswith('"') and cell.endswith('"')) or (
-        cell.startswith("'") and cell.endswith("'")
-    ):
-        cell = cell[1:-1]
-    cell = cell.replace('""', '"')
-    cell = cell.strip()
-    if not (cell.startswith(("{", "["))):
-        return None
-    try:
-        data = json.loads(cell, strict=False)
-    except (ValueError, RecursionError):
-        try:
-            start = cell.index("{")
-            end = cell.rindex("}") + 1
-            data = json.loads(cell[start:end], strict=False)
-        except (ValueError, RecursionError):
-            return None
+    data = _load_embedded_json(_unquote(cell.strip()).replace('""', '"').strip())
     if isinstance(data, dict):
         return _flatten_json_object(data, prefix="")
     if isinstance(data, list) and len(data) > 0 and isinstance(data[0], dict):
@@ -867,8 +800,7 @@ def _parse_embedded_xml(cell: str) -> dict[str, Any] | None:
     if root.text and root.text.strip():
         row[sanitize_identifier(root.tag)] = root.text.strip()
     for child in root:
-        if child.tag not in ("#text", "#comment"):
-            _extract_xml_element_data(child, row)
+        _extract_xml_element_data(child, row)
     return row if row else None
 
 
@@ -880,8 +812,7 @@ def _extract_xml_element_data(elem: ET.Element, row: dict[str, Any]) -> None:
     if elem.text and elem.text.strip():
         row[sanitize_identifier(elem.tag)] = elem.text.strip()
     for child in elem:
-        if child.tag not in ("#text", "#comment"):
-            _extract_xml_element_data(child, row)
+        _extract_xml_element_data(child, row)
 
 
 # Lambda lifecycle parses
@@ -979,73 +910,54 @@ def _parse_logfmt_cell(cell: str) -> dict[str, Any] | None:
 
 def _enrich_row_fields(
     row: dict[str, Any],
-    candidate_fields: list[str] | None = None,
-    extra_texts: list[str] | None = None,
-) -> dict[str, int]:
-    """Inspect candidate fields in a row for embedded structure and enrich.
+) -> None:
+    """Inspect the message and the raw line for embedded structure and enrich.
 
-    Checks each candidate string field for:
+    Checks each of them for:
         JSON object, XML fragment, Lambda lifecycle, logfmt key=value pairs.
 
     Skips enrichment if the row already has XML-derived fields (indicates
     the record was pre-parsed by a structured normalizer).
-
-    Returns enrichment stats dict with keys: enriched_count, lifecycle_count.
     """
     # Skip enrichment for rows that already have structured XML/container fields
     if any(
         field in row
         for field in ("temperature", "pressure", "rf_power", "tool_id", "chamber")
     ):
-        return {"enriched_count": 0, "lifecycle_count": 0}
-    if candidate_fields is None:
-        candidate_fields = ["message", "raw"]
+        return
 
-    stats: dict[str, int] = {"enriched_count": 0, "lifecycle_count": 0}
-
-    candidates: list[str] = []
-    for field in candidate_fields:
-        cell = row.get(field)
-        if cell and isinstance(cell, str):
-            candidates.append(cell)
-    if extra_texts:
-        candidates.extend(extra_texts)
-
-    for stripped in candidates:
-        stripped = stripped.strip()
+    candidates = [
+        cell for field in ("message", "raw") if isinstance(cell := row.get(field), str)
+    ]
+    for candidate in candidates:
+        stripped = candidate.strip()
         if not stripped:
             continue
 
         enriched = _parse_embedded_json(stripped)
         if enriched:
             _merge_enriched_fields(row, enriched, source_prefix="json")
-            stats["enriched_count"] += 1
             continue
 
         enriched = _parse_embedded_xml(stripped)
         if enriched:
             _merge_enriched_fields(row, enriched, source_prefix="xml")
-            stats["enriched_count"] += 1
             continue
 
         lifecycle = _parse_lambda_lifecycle(stripped)
         if lifecycle:
             row.update(lifecycle)
-            stats["lifecycle_count"] += 1
             continue
 
         logfmt = _parse_logfmt_cell(stripped)
         if logfmt:
             _merge_enriched_fields(row, logfmt, source_prefix="logfmt")
-            stats["enriched_count"] += 1
-
-    return stats
 
 
 def _merge_enriched_fields(
     row: dict[str, Any],
     enriched: dict[str, Any],
-    source_prefix: str = "",
+    source_prefix: str,
 ) -> None:
     """Merge enriched fields into the row, respecting collision policy.
 
@@ -1062,10 +974,7 @@ def _merge_enriched_fields(
         if key in ("timestamp", "message", "level", "severity"):
             row[key] = value
         elif key in row:
-            if source_prefix:
-                row[f"{source_prefix}_{key}"] = value
-            else:
-                row[f"enriched_{key}"] = value
+            row[f"{source_prefix}_{key}"] = value
         else:
             row[key] = value
 
@@ -1232,18 +1141,6 @@ def _apply_sparsity_control(rows: list[dict[str, Any]]) -> list[ColumnDefinition
         row.clear()
         row.update(values)
 
-    # Ensure extra column exists (baseline already provides it, but be safe)
-    col_names = {c.name for c in columns}
-    if "extra" not in col_names:
-        columns.append(
-            ColumnDefinition(
-                name="extra",
-                sql_type="TEXT",
-                description="JSON blob for sparse or event-specific fields.",
-                nullable=True,
-            )
-        )
-
     return columns
 
 
@@ -1263,16 +1160,15 @@ def _value_matches_sql_type(value: Any, sql_type: str) -> bool:
     """Check if a value is compatible with its declared SQL type."""
     if value is None:
         return True
-    upper = sql_type.upper()
-    if upper == "TEXT":
+    if sql_type == "TEXT":
         return isinstance(value, str)
-    if upper in ("INTEGER", "BIGINT"):
+    if sql_type in ("INTEGER", "BIGINT"):
         return isinstance(value, int) and not isinstance(value, bool)
-    if upper == "FLOAT":
+    if sql_type == "FLOAT":
         return isinstance(value, (int, float)) and not isinstance(value, bool)
-    if upper == "BOOLEAN":
+    if sql_type == "BOOLEAN":
         return isinstance(value, bool)
-    if upper in ("DATETIME", "TIMESTAMP"):
+    if sql_type == "TIMESTAMP":
         return isinstance(value, str) and len(value) > 0
     return True
 
@@ -1286,10 +1182,7 @@ def _compute_row_completeness(
     """
     if not rows or not columns:
         return 0.0
-    baseline_names = BASELINE_COLUMN_NAMES
-    schema_cols = [
-        c for c in columns if c.name not in baseline_names and c.name != "extra"
-    ]
+    schema_cols = [c for c in columns if c.name not in BASELINE_COLUMN_NAMES]
     if not schema_cols:
         return 1.0  # no extra columns to judge
     total_cells = len(rows) * len(schema_cols)
@@ -1299,7 +1192,7 @@ def _compute_row_completeness(
             val = row.get(col.name)
             if val is not None and val != "":
                 filled += 1
-    return filled / total_cells if total_cells > 0 else 0.0
+    return filled / total_cells
 
 
 def _compute_type_conformity(
@@ -1311,10 +1204,7 @@ def _compute_type_conformity(
     """
     if not rows or not columns:
         return 0.0
-    baseline_names = BASELINE_COLUMN_NAMES
-    schema_cols = [
-        c for c in columns if c.name not in baseline_names and c.name != "extra"
-    ]
+    schema_cols = [c for c in columns if c.name not in BASELINE_COLUMN_NAMES]
     if not schema_cols:
         return 1.0
     total = 0
@@ -1337,8 +1227,6 @@ def _compute_timestamp_success(rows: list[dict[str, Any]]) -> float:
     """
     if not rows:
         return 0.0
-    from parsers.normalization import parse_timestamp
-
     success = 0
     for row in rows:
         ts = row.get("timestamp")
@@ -1356,7 +1244,7 @@ def _compute_parser_confidence(
     rows_from_fallback: int,
     rows: list[dict[str, Any]],
     columns: list[ColumnDefinition],
-    llm_average_confidence: float = 0.0,
+    llm_average_confidence: float,
 ) -> tuple[float, dict[str, float]]:
     """Compute extraction confidence from observable quality signals.
 
@@ -1407,6 +1295,13 @@ def _compute_parser_confidence(
     return _clamp_confidence(confidence), components
 
 
+def _enriched_field_count(row: dict[str, Any]) -> int:
+    """How many fields a raw row has beyond the ones every row has."""
+    return len(
+        row.keys() - BASELINE_COLUMN_NAMES - {"source", "message", "source_line"}
+    )
+
+
 def _compute_raw_fallback_confidence(rows: list[dict[str, Any]]) -> float:
     """Compute confidence for raw-ingest fallback rows.
 
@@ -1419,31 +1314,17 @@ def _compute_raw_fallback_confidence(rows: list[dict[str, Any]]) -> float:
     if not rows:
         return 0.0
 
-    # Count enriched fields per row
-    enriched_counts = []
-    for row in rows:
-        enriched = (
-            set(row.keys())
-            - BASELINE_COLUMN_NAMES
-            - {"source", "message", "source_line"}
-        )
-        enriched_counts.append(len(enriched))
-    avg_enriched = (
-        sum(enriched_counts) / len(enriched_counts) if enriched_counts else 0.0
-    )
+    enriched_counts = [_enriched_field_count(row) for row in rows]
+    avg_enriched = sum(enriched_counts) / len(rows)
 
     # Timestamp success
-    from parsers.normalization import parse_timestamp
-
     ts_success = sum(
         1 for r in rows if r.get("timestamp") and parse_timestamp(r.get("timestamp"))
     )
     ts_rate = ts_success / len(rows)
 
     # Enrichment rate: fraction of rows with at least one enriched field
-    enrichment_rate = (
-        sum(1 for c in enriched_counts if c > 0) / len(rows) if rows else 0.0
-    )
+    enrichment_rate = sum(1 for c in enriched_counts if c > 0) / len(rows)
 
     # Normalized enrichment score (cap at 5 enriched fields = max score)
     enrichment_score = min(avg_enriched / 5.0, 1.0)
@@ -1481,7 +1362,25 @@ def _ai_batches(
 # ── AI / Universal Parser ──────────────────────────────────────────────
 
 
-class UniversalAIParser(ParserPipeline):
+def _record_row(record: dict[str, Any]) -> dict[str, Any]:
+    """The table row of a normalized record that the AI did not read."""
+    row = {
+        "source": record["source"],
+        "raw": record["raw"][:2000],
+        "message": record["message"][:500],
+        "timestamp": record.get("timestamp", ""),
+    }
+    level = infer_log_level(record["message"])
+    if level is not None:
+        row["log_level"] = level
+    for key, value in record.items():
+        if key not in row and key != "record_index":
+            row[key] = value
+    _enrich_row_fields(row)
+    return row
+
+
+class UniversalAIParser:
     """AI-driven universal parser for any log format.
 
     Uses a two-stage pipeline:
@@ -1496,82 +1395,58 @@ class UniversalAIParser(ParserPipeline):
 
     def parse(
         self,
-        file_inputs: list[FileInput],
+        file_input: FileInput,
         classification: ClassificationResult,
     ) -> ParserPipelineResult:
-        table_name = make_megabase_table_name()
+        filename = file_input.filename
         all_rows: list[dict[str, Any]] = []
         warnings: list[str] = []
-        diag = AiExtractionDiagnostics(
-            model="",
-            prompt_version=AI_PARSER_PROMPT_VERSION,
-            schema_cache_hit=False,
-        )
-
-        if not file_inputs:
-            return self._empty_result(table_name, "No file inputs provided.")
-
-        filename = file_inputs[0].filename
+        diag = AiExtractionDiagnostics(prompt_version=AI_PARSER_PROMPT_VERSION)
 
         # ── 1. Normalize records (CSV-aware) ────────────────────────
-        all_records: list[dict[str, Any]] = []
-        global_record_index = 0
-        for fi in file_inputs:
-            records = normalize_records(fi.content, filename=fi.filename)
-            for rec in records:
-                # ``normalize_records`` indexes records relative to each file.
-                # When multiple archive members are parsed together those
-                # per-file indexes collide (0.csv:0, 1.csv:0, ...), which can
-                # cause AI-extracted rows to be matched back to the first file
-                # with the same index.  Use a parser-wide index so source
-                # attribution stays correct across ZIP/tar members.
-                rec["source"] = fi.filename
-                rec["record_index"] = global_record_index
-                global_record_index += 1
-            all_records.extend(records)
+        all_records = normalize_records(file_input.content, filename=filename)
+        # The file's own fields can have these names, and the AI's rows are matched by index.
+        for index, record in enumerate(all_records):
+            record["source"] = filename
+            record["record_index"] = index
+            for key in ("raw", "message"):
+                value = record.get(key)
+                record[key] = "" if value is None else str(value)
 
         if not all_records:
-            warnings.append("No records could be extracted from the file.")
-            diag.fallback_reason = "no_records"
-            return self._empty_result(table_name, "No records extracted.")
+            reason = "No records extracted."
+            return ParserPipelineResult(
+                table_definitions=[],
+                records={},
+                parser_key=self.parser_key,
+                warnings=[reason],
+                confidence=0.0,
+                diagnostics={"reason": reason, "skip_table": True},
+            )
 
         # ── 2. Parse embedded JSON payloads ─────────────────────────
         json_enriched_count = 0
         for record in all_records:
-            payload = _parse_embedded_payload(record)
+            payload = _parse_json_message(record["message"])
             if payload:
                 for k, v in payload.items():
-                    if k not in ("raw", "source", "record_index") and k not in record:
+                    if k not in record:
                         record[k] = v
                 json_enriched_count += 1
 
         # ── 3. Schema discovery (try AI, fall back to dynamic) ──────
-        schema_plan: AiSchemaPlan | None = None
-        try:
-            from parsers.llm import LlmEngine
-
-            llm = LlmEngine()
-            # Build sample records from the first N records (with limited size)
-            sample_records = []
-            for rec in all_records[:6]:
-                sr = {}
-                for k, v in rec.items():
-                    if isinstance(v, str) and len(v) > 500:
-                        sr[k] = v[:500]
-                    else:
-                        sr[k] = v
-                sample_records.append(sr)
-
-            schema_plan = llm.discover_schema_from_records(
-                sample_records, filename=filename
-            )
-        except Exception as e:
-            logger.exception("engine operation failed")
-            logger.debug("AI schema discovery failed: %s", e)
+        llm = LlmEngine()
+        # Sample records for the prompt, with limited size
+        sample_records = [
+            {k: v[:500] if isinstance(v, str) else v for k, v in record.items()}
+            for record in all_records[:6]
+        ]
+        schema_plan = llm.discover_schema_from_records(
+            sample_records, filename=filename
+        )
 
         if schema_plan and schema_plan.confidence >= 0.3:
             diag.schema_confidence = schema_plan.confidence
-            diag.model = getattr(llm, "_prompt_version", "") if schema_plan else ""
             columns_plan = schema_plan.columns
         else:
             warnings.append(
@@ -1601,20 +1476,13 @@ class UniversalAIParser(ParserPipeline):
                 batch_count += 1
                 if failures == MAX_AI_FAILURES or time.monotonic() > deadline:
                     batch_limit = min(batch_limit, batch_count - 1)
-                try:
-                    batch = (
-                        llm.extract_rows_from_records(
-                            batch_records, columns_plan, filename=filename
-                        )
-                        if batch_count <= batch_limit
-                        else None
+                batch = (
+                    llm.extract_rows_from_records(
+                        batch_records, columns_plan, filename=filename
                     )
-                except Exception as e:
-                    logger.exception("engine operation failed")
-                    logger.debug(
-                        "AI extraction failed for batch %d: %s", batch_count, e
-                    )
-                    batch = None
+                    if batch_count <= batch_limit
+                    else None
+                )
 
                 # The AI must answer with one row per record, or some records would be lost.
                 if batch and len(batch.rows) == len(batch_records):
@@ -1622,55 +1490,28 @@ class UniversalAIParser(ParserPipeline):
                     successful_batch_count += 1
                     llm_confidences.append(batch.confidence)
                     for source_record, row_data in zip(batch_records, batch.rows):
-                        if isinstance(row_data, dict):
-                            row_data.setdefault("source", source_record["source"])
-                            if not row_data.get("raw"):
-                                row_data["raw"] = source_record.get("raw", "")[:2000]
-                            row_data.setdefault("message", "")
-                            # Embed enriched fields from the input record
-                            rec_idx = row_data.get("record_index")
-                            if rec_idx is not None:
-                                for rec in batch_records:
-                                    if rec.get("record_index") == rec_idx:
-                                        for k, v in rec.items():
-                                            if k not in row_data and k not in (
-                                                "raw",
-                                                "source",
-                                                "record_index",
-                                            ):
-                                                row_data[k] = v
-                                        break
-                            _enrich_row_fields(row_data)
-                            row_data.pop("record_index", None)
-                            all_rows.append(row_data)
-                            rows_from_ai += 1
+                        row_data.setdefault("source", source_record["source"])
+                        if not row_data.get("raw"):
+                            row_data["raw"] = source_record["raw"][:2000]
+                        row_data.setdefault("message", "")
+                        # Embed enriched fields from the input record
+                        record_index = row_data.get("record_index")
+                        for record in batch_records:
+                            if record["record_index"] == record_index:
+                                for k, v in record.items():
+                                    row_data.setdefault(k, v)
+                                break
+                        _enrich_row_fields(row_data)
+                        row_data.pop("record_index", None)
+                        all_rows.append(row_data)
+                        rows_from_ai += 1
                 else:
                     failures += 1
                     failed_batch_count += 1
                     # Fall back: use the normalized records directly
                     repair_count += 1
-                    for rec in batch_records:
-                        level = infer_log_level(rec.get("message", ""))
-                        row_data = {
-                            "source": rec.get("source", filename),
-                            "raw": rec.get("raw", "")[:2000],
-                            "message": rec.get("message", "")[:500],
-                            "timestamp": rec.get("timestamp", ""),
-                        }
-                        if level is not None:
-                            row_data["log_level"] = level
-                        # Copy enriched payload fields
-                        for k, v in rec.items():
-                            if k not in row_data and k not in (
-                                "raw",
-                                "source",
-                                "record_index",
-                                "message",
-                            ):
-                                row_data[k] = v
-                        _enrich_row_fields(row_data)
-                        all_rows.append(row_data)
-                        rows_from_fallback += 1
+                    all_rows.extend(map(_record_row, batch_records))
+                    rows_from_fallback += len(batch_records)
             if batch_count > batch_limit:
                 warnings.append(
                     f"The AI read the first {batch_limit} of {batch_count} batches in {filename}. "
@@ -1680,27 +1521,8 @@ class UniversalAIParser(ParserPipeline):
             # No AI schema — use normalized records directly
             failed_batch_count = 1
             repair_count = 1
-            for rec in all_records:
-                level = infer_log_level(rec.get("message", ""))
-                row_data = {
-                    "source": rec.get("source", filename),
-                    "raw": rec.get("raw", "")[:2000],
-                    "message": rec.get("message", "")[:500],
-                    "timestamp": rec.get("timestamp", ""),
-                }
-                if level is not None:
-                    row_data["log_level"] = level
-                for k, v in rec.items():
-                    if k not in row_data and k not in (
-                        "raw",
-                        "source",
-                        "record_index",
-                        "message",
-                    ):
-                        row_data[k] = v
-                _enrich_row_fields(row_data)
-                all_rows.append(row_data)
-                rows_from_fallback += 1
+            all_rows.extend(map(_record_row, all_records))
+            rows_from_fallback = len(all_rows)
 
         # ── 5. Apply sparsity control ───────────────────────────────
         columns = _apply_sparsity_control(all_rows)
@@ -1720,16 +1542,6 @@ class UniversalAIParser(ParserPipeline):
         diag.average_confidence = llm_average_confidence
         diag.json_enriched_count = json_enriched_count
 
-        if not all_rows:
-            return ParserPipelineResult(
-                table_definitions=[],
-                records={},
-                parser_key=self.parser_key,
-                warnings=warnings,
-                confidence=0.0,
-                diagnostics=diag.model_dump(),
-            )
-
         # Composite confidence from quality signals (no floor)
         final_confidence, conf_components = _compute_parser_confidence(
             total_rows=len(all_rows),
@@ -1744,11 +1556,11 @@ class UniversalAIParser(ParserPipeline):
         diag.confidence_components = conf_components
         diag.confidence_formula_version = CONFIDENCE_FORMULA_VERSION
 
+        table_name = make_megabase_table_name()
         table_def = TableDefinition(
             table_name=table_name,
-            display_name=make_display_name("ai_universal", None, filename),
+            display_name=make_display_name(filename),
             columns=columns,
-            ddl=build_ddl(table_name, columns),
         )
 
         return ParserPipelineResult(
@@ -1760,21 +1572,11 @@ class UniversalAIParser(ParserPipeline):
             diagnostics=diag.model_dump(),
         )
 
-    def _empty_result(self, table_name: str, reason: str) -> ParserPipelineResult:
-        return ParserPipelineResult(
-            table_definitions=[],
-            records={},
-            parser_key=self.parser_key,
-            warnings=[reason],
-            confidence=0.0,
-            diagnostics={"reason": reason, "skip_table": True},
-        )
-
 
 # ── Raw Ingest Fallback Parser ─────────────────────────────────────────
 
 
-class RawIngestFallbackParser(ParserPipeline):
+class RawIngestFallbackParser:
     """Safety fallback: stores each line as a single row.
 
     This parser always succeeds and preserves all raw text, ensuring
@@ -1783,48 +1585,43 @@ class RawIngestFallbackParser(ParserPipeline):
 
     parser_key = "raw_ingest"
 
-    def parse(
-        self,
-        file_inputs: list[FileInput],
-        classification: ClassificationResult,
-    ) -> ParserPipelineResult:
+    def parse(self, file_input: FileInput) -> ParserPipelineResult:
         table_name = make_megabase_table_name()
         all_rows: list[dict[str, Any]] = []
 
-        for file_input in file_inputs:
-            for line_number, raw in enumerate(file_input.content.splitlines(), 1):
-                if not raw.strip():
-                    continue
-                level = infer_log_level(raw)
-                row: dict[str, Any] = {
-                    "source": file_input.filename,
-                    "raw": raw[:2000],
-                    "message": raw[:500],
-                    "timestamp": "",
-                    "source_line": line_number,
-                }
-                if level is not None:
-                    row["log_level"] = level
+        for line_number, raw in enumerate(file_input.content.splitlines(), 1):
+            if not raw.strip():
+                continue
+            level = infer_log_level(raw)
+            row: dict[str, Any] = {
+                "source": file_input.filename,
+                "raw": raw[:2000],
+                "message": raw[:500],
+                "timestamp": "",
+                "source_line": line_number,
+            }
+            if level is not None:
+                row["log_level"] = level
 
-                # Try basic generic extraction
-                _enrich_row_fields(row)
+            # Try basic generic extraction
+            _enrich_row_fields(row)
 
-                # Try logfmt/kv extraction from raw
-                for km, vm, _ in LOGFMT_RE.findall(raw):
-                    safe_key = sanitize_identifier(km)
-                    row[safe_key] = coerce_scalar(vm)
+            # Try logfmt/kv extraction from raw
+            for km, vm, _ in LOGFMT_RE.findall(raw):
+                safe_key = sanitize_identifier(km)
+                row[safe_key] = coerce_scalar(vm)
 
-                # Try ISO timestamp
-                ts_match = re.search(
-                    r"(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)",
-                    raw,
-                )
-                if ts_match:
-                    row["timestamp"] = normalize_iso_timestamp(
-                        ts_match.group(1)
-                    ) or ts_match.group(1)
+            # Try ISO timestamp
+            ts_match = re.search(
+                r"(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)",
+                raw,
+            )
+            if ts_match:
+                row["timestamp"] = normalize_iso_timestamp(
+                    ts_match.group(1)
+                ) or ts_match.group(1)
 
-                all_rows.append(row)
+            all_rows.append(row)
 
         if not all_rows:
             return ParserPipelineResult(
@@ -1839,25 +1636,13 @@ class RawIngestFallbackParser(ParserPipeline):
         # Compute confidence from raw-row quality signals (enrichment, timestamps)
         final_confidence = _compute_raw_fallback_confidence(all_rows)
         # Track enrichment stats in diagnostics
-        enriched_count = sum(
-            1
-            for r in all_rows
-            if len(
-                set(r.keys())
-                - BASELINE_COLUMN_NAMES
-                - {"source", "message", "source_line"}
-            )
-            > 0
-        )
+        enriched_count = sum(1 for row in all_rows if _enriched_field_count(row) > 0)
         columns = _apply_sparsity_control(all_rows)
 
         table_def = TableDefinition(
             table_name=table_name,
-            display_name=make_display_name(
-                "raw_ingest", None, file_inputs[0].filename if file_inputs else "data"
-            ),
+            display_name=make_display_name(file_input.filename, self.parser_key),
             columns=columns,
-            ddl=build_ddl(table_name, columns),
         )
 
         return ParserPipelineResult(
@@ -1880,7 +1665,7 @@ class RawIngestFallbackParser(ParserPipeline):
 # ── Binary File Parser ──────────────────────────────────────────────────
 
 
-class BinaryFileParser(ParserPipeline):
+class BinaryFileParser:
     """Parser for raw binary files that cannot be decoded as text.
 
     Emits one row per binary file with metadata columns and the raw unparsed
@@ -1960,23 +1745,16 @@ class BinaryFileParser(ParserPipeline):
             nullable=True,
             description="Error message if binary parsing failed.",
         ),
+        ColumnDefinition(name="message"),
     ]
 
-    def parse(
-        self,
-        file_inputs: list[FileInput],
-        classification: ClassificationResult,
-    ) -> ParserPipelineResult:
+    def parse(self, file_inputs: list[FileInput]) -> ParserPipelineResult:
         table_name = make_megabase_table_name()
         all_rows: list[dict[str, Any]] = []
         warnings: list[str] = []
 
         for file_input in file_inputs:
             raw_bytes = file_input.raw_bytes
-            if not raw_bytes:
-                warnings.append(f"No raw bytes for '{file_input.filename}'.")
-                continue
-
             magic_hex, magic_label = detect_magic(raw_bytes)
             strings = extract_printable_strings(raw_bytes)
             truncated = len(raw_bytes) > self.MAX_BINARY_OVERFLOW_BYTES
@@ -2007,53 +1785,12 @@ class BinaryFileParser(ParserPipeline):
 
             all_rows.append(row)
 
-        if not all_rows:
-            return ParserPipelineResult(
-                table_definitions=[],
-                records={},
-                parser_key=self.parser_key,
-                confidence=0.0,
-                warnings=warnings,
-                diagnostics={"skip_table": True},
-            )
-
-        # Build columns: baseline + binary-specific
-        columns = list(BASELINE_COLUMNS)
-        seen_names: set[str] = set(BASELINE_COLUMN_NAMES)
-        for col_def in self.BINARY_COLUMNS:
-            if col_def.name not in seen_names:
-                columns.append(col_def)
-                seen_names.add(col_def.name)
-
-        # Collect dynamic columns from data
-        dynamic_cols: dict[str, set[Any]] = {}
-        for row in all_rows:
-            for key, value in row.items():
-                if key not in seen_names and value is not None:
-                    dynamic_cols.setdefault(key, set()).add(value)
-
-        for col_name, values in dynamic_cols.items():
-            from parsers.normalization import infer_sql_type
-
-            sql_type = infer_sql_type(list(values))
-            columns.append(
-                ColumnDefinition(
-                    name=col_name,
-                    sql_type=sql_type,
-                    nullable=True,
-                )
-            )
-            seen_names.add(col_name)
+        columns = [*BASELINE_COLUMNS, *self.BINARY_COLUMNS]
 
         table_def = TableDefinition(
             table_name=table_name,
-            display_name=make_display_name(
-                self.parser_key,
-                None,
-                file_inputs[0].filename if file_inputs else "binary",
-            ),
+            display_name=make_display_name(file_inputs[0].filename, self.parser_key),
             columns=columns,
-            ddl=build_ddl(table_name, columns),
         )
 
         return ParserPipelineResult(

@@ -134,21 +134,10 @@ def _collect_tokens(obj: Any, acc: list[str]) -> None:
     elif isinstance(obj, list):
         for item in obj:
             _collect_tokens(item, acc)
-    elif isinstance(obj, bool):
-        # bool is a subclass of int in Python; handle explicitly first.
-        acc.append(_normalize_token(str(obj)))
-    elif isinstance(obj, (int, float)):
-        acc.append(_normalize_token(str(obj)))
-    elif isinstance(obj, str):
-        normalized = _normalize_token(obj)
-        if normalized:
-            acc.append(normalized)
     else:
-        # Fallback: convert and normalize.
-        text = str(obj)
-        normalized = _normalize_token(text)
-        if normalized:
-            acc.append(normalized)
+        token = _normalize_token(str(obj))
+        if token:
+            acc.append(token)
 
 
 def _normalize_token(text: str) -> str:

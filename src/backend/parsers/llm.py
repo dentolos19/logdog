@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 import logging
+from functools import cached_property
 from typing import Any
 
+from lib.ai import GenerativeModel
 from parsers.contracts import AiColumnPlan, AiExtractionBatch, AiSchemaPlan
 
 logger = logging.getLogger(__name__)
@@ -15,24 +17,16 @@ MAX_RECORDS_LENGTH = 10_000
 class LlmEngine:
     """AI engine for format-agnostic log schema discovery and extraction."""
 
-    def __init__(self) -> None:
-        self._model = None
-
-    # ── Lazy-load the LLM model ───────────────────────────────────────
-
-    def _get_model(self):
-        if self._model is None:
-            from lib.ai import get_generative_model
-
-            self._model = get_generative_model()
-        return self._model
+    @cached_property
+    def model(self) -> GenerativeModel:
+        return GenerativeModel()
 
     # ── Schema discovery from structured records ─────────────────────
 
     def discover_schema_from_records(
         self,
         records: list[dict[str, Any]],
-        filename: str = "",
+        filename: str,
     ) -> AiSchemaPlan | None:
         """Ask the LLM to propose a compact schema from structured records.
 
@@ -41,10 +35,6 @@ class LlmEngine:
 
         Returns an *AiSchemaPlan* or *None*.
         """
-        model = self._get_model()
-        if model is None:
-            return None
-
         # Serialize a few records for the prompt
         sample_records = records[:8]
         sample_json = json.dumps(
@@ -76,11 +66,9 @@ class LlmEngine:
         )
 
         try:
-            plan = model.generate_structured(prompt, AiSchemaPlan)
-            return plan
-        except Exception as e:
-            logger.exception("llm operation failed")
-            logger.warning("AI schema from records failed: %s", e)
+            return self.model.generate_structured(prompt, AiSchemaPlan)
+        except Exception:
+            logger.exception("AI schema discovery failed")
             return None
 
     # ── Row extraction from structured records ───────────────────────
@@ -89,16 +77,12 @@ class LlmEngine:
         self,
         records: list[dict[str, Any]],
         columns: list[AiColumnPlan],
-        filename: str = "",
+        filename: str,
     ) -> AiExtractionBatch | None:
         """Extract rows from structured records, one output row per input record.
 
         Returns an *AiExtractionBatch* or *None* on failure.
         """
-        model = self._get_model()
-        if model is None:
-            return None
-
         col_desc = "\n".join(
             f"  - {c.name} ({c.type}): {c.description or '(no description)'}"
             for c in columns
@@ -134,9 +118,7 @@ class LlmEngine:
         )
 
         try:
-            result = model.generate_structured(prompt, AiExtractionBatch)
-            return result
-        except Exception as e:
-            logger.exception("llm operation failed")
-            logger.warning("AI record extraction failed: %s", e)
+            return self.model.generate_structured(prompt, AiExtractionBatch)
+        except Exception:
+            logger.exception("AI record extraction failed")
             return None

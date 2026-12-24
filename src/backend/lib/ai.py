@@ -1,5 +1,3 @@
-from typing import TypeVar
-
 from langchain_openrouter import ChatOpenRouter
 from pydantic import BaseModel
 
@@ -10,26 +8,15 @@ from environment import (
     OPENROUTER_TITLE,
 )
 
-T = TypeVar("T", bound=BaseModel)
-
-DEFAULT_MODEL = OPENROUTER_MODEL.get_secret_value()
-DEFAULT_TEMPERATURE = 0.5
-DEFAULT_MAX_TOKENS = 2048
 REQUEST_TIMEOUT_MS = 60_000
 
 
 class GenerativeModel:
-    def __init__(
-        self,
-        model: str | None = None,
-        temperature: float = DEFAULT_TEMPERATURE,
-        max_tokens: int | None = DEFAULT_MAX_TOKENS,
-    ):
-        resolved_model = model or DEFAULT_MODEL
+    def __init__(self):
         self.client = ChatOpenRouter(
-            model=resolved_model,
-            temperature=temperature,
-            max_tokens=max_tokens,
+            model=OPENROUTER_MODEL.get_secret_value(),
+            temperature=0.5,
+            max_tokens=2048,
             api_key=OPENROUTER_API_KEY.get_secret_value(),
             app_title=OPENROUTER_TITLE.get_secret_value(),
             app_url=OPENROUTER_REFERER.get_secret_value(),
@@ -38,12 +25,12 @@ class GenerativeModel:
             max_retries=1,
         )
 
-    def generate_structured(
+    def generate_structured[Generated: BaseModel](
         self,
         prompt: str,
-        schema: type[T],
+        schema: type[Generated],
         system_prompt: str | None = None,
-    ) -> T:
+    ) -> Generated:
         messages = []
         if system_prompt:
             messages.append(("system", system_prompt))
@@ -53,11 +40,3 @@ class GenerativeModel:
             schema, method="function_calling"
         )
         return schema.model_validate(structured_client.invoke(messages))
-
-
-def get_generative_model(
-    model: str = DEFAULT_MODEL,
-    temperature: float = DEFAULT_TEMPERATURE,
-    max_tokens: int | None = DEFAULT_MAX_TOKENS,
-) -> GenerativeModel:
-    return GenerativeModel(model=model, temperature=temperature, max_tokens=max_tokens)

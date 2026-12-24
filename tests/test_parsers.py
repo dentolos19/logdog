@@ -17,10 +17,10 @@ from parsers.llm import LlmEngine
 from parsers.preprocessor import FileInput, LogPreprocessorService
 
 
-def parse(content, name="a.log", parser=None):
-    files = [FileInput(filename=name, content=content)]
-    classification = LogPreprocessorService().classify(files)
-    return (parser or engine.UniversalAIParser()).parse(files, classification)
+def parse(content, name="a.log"):
+    file = FileInput(filename=name, content=content)
+    classification = LogPreprocessorService().classify([file])
+    return engine.UniversalAIParser().parse(file, classification)
 
 
 def rows_of(result):
@@ -72,14 +72,14 @@ class ExtractionTests(unittest.TestCase):
         )
 
     def test_a_failing_model_is_not_asked_again(self):
-        with self.extract(RuntimeError("offline")) as call:
+        with self.extract(lambda *_, **__: None) as call:
             result = parse("\n".join(f"event {n}" for n in range(200)))
         self.assertEqual(call.call_count, engine.MAX_AI_FAILURES)
         self.assertEqual(len(rows_of(result)), 200)
 
     def test_ai_calls_stop_when_the_time_is_up(self):
         with (
-            self.extract(RuntimeError("offline")) as call,
+            self.extract(lambda *_, **__: None) as call,
             mock.patch.object(engine, "MAX_AI_SECONDS", -1),
         ):
             result = parse("\n".join(f"event {n}" for n in range(200)))
@@ -115,8 +115,17 @@ class LimitTests(unittest.TestCase):
         rows = rows_of(parse("\n".join(lines)))
         self.assertEqual([row["seq"] for row in rows], list(range(300)))
 
+    def test_a_message_that_is_not_text_does_not_stop_the_parser(self):
+        records = [{"message": None, "code": 1}, {"message": 5, "code": 2}]
+        rows = rows_of(parse(json.dumps(records), "events.json"))
+        self.assertEqual(
+            [(row["message"], row["code"]) for row in rows], [(None, 1), ("5", 2)]
+        )
+
     def test_raw_ingest_stores_one_row_per_line(self):
-        result = parse("a\n\nb=1 c=2\n", parser=engine.RawIngestFallbackParser())
+        result = engine.RawIngestFallbackParser().parse(
+            FileInput(filename="a.log", content="a\n\nb=1 c=2\n")
+        )
         rows = rows_of(result)
         self.assertEqual(
             [(row["raw"], row["source_line"]) for row in rows],
