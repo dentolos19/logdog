@@ -31,16 +31,15 @@ test("Table v9 retains empty results", () => {
   expect(html).toContain("No results.");
 });
 
-test("Table v9 applies controlled sorting and filtering", () => {
+test("Table v9 applies controlled sorting", () => {
   const html = renderToStaticMarkup(
     createElement(DataTable<Row>, {
       columns: [{ accessorKey: "name", header: "Name" }],
-      data: [{ name: "Alpha One" }, { name: "Beta" }, { name: "Alpha Two" }],
-      state: { sorting: [{ id: "name", desc: true }], columnFilters: [{ id: "name", value: "Alpha" }] },
+      data: [{ name: "Alpha" }, { name: "Beta" }],
+      state: { sorting: [{ id: "name", desc: true }] },
     }),
   );
-  expect(html).not.toContain(">Beta<");
-  expect(html.indexOf("Alpha Two")).toBeLessThan(html.indexOf("Alpha One"));
+  expect(html.indexOf("Beta")).toBeLessThan(html.indexOf("Alpha"));
 });
 
 test("a grid has a name and the roles its keyboard support promises", () => {

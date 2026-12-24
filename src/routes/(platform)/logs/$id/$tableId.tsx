@@ -53,7 +53,7 @@ import {
   type LogProcess,
   type TableSummaryResponse,
 } from "#/lib/logs";
-import { cn } from "#/lib/utils";
+import { asRecord, cn } from "#/lib/utils";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
 import { InsightList } from "#/routes/(platform)/logs/-components/insight-list";
 import { filterRows, parseLogTime } from "#/routes/(platform)/logs/-components/row-filters";
@@ -314,9 +314,9 @@ function LogTablePage() {
               </ul>
             </div>
 
-            <AITableSummary entryId={id} tableName={table.id} />
+            <AITableSummary entryId={id} key={`summary-${table.id}`} tableName={table.id} />
 
-            <TableRowsDataTable entryId={id} table={table} />
+            <TableRowsDataTable entryId={id} key={`rows-${table.id}`} table={table} />
 
             {isDetailsOpen && <TableDetailsDialog onClose={() => setIsDetailsOpen(false)} table={table} />}
           </div>
@@ -332,25 +332,6 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
-
-  const fetchCachedSummary = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const cached = await getTableSummary(entryId, tableName);
-      if (cached !== null) {
-        setSummary(cached);
-        setIsLoading(false);
-        return true;
-      }
-      return false;
-    } catch {
-      setError(null); // Don't surface GET errors, just try generating
-      return false;
-    } finally {
-      setIsLoading(false);
-    }
-  }, [entryId, tableName]);
 
   const generate = useCallback(async () => {
     setIsGenerating(true);
@@ -369,22 +350,19 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      const found = await fetchCachedSummary();
-      if (!found && !cancelled) {
-        await generate();
-      }
+      // A summary that cannot be loaded is generated instead, so only a failed generation shows an error.
+      const cached = await getTableSummary(entryId, tableName).catch(() => null);
+      if (cancelled) return;
+      setSummary(cached);
+      setIsLoading(false);
+      if (cached === null) await generate();
     };
     void load();
     return () => {
       cancelled = true;
     };
-  }, [fetchCachedSummary, generate]);
+  }, [entryId, generate, tableName]);
 
-  const handleRegenerate = useCallback(() => {
-    void generate();
-  }, [generate]);
-
-  // Loading state
   if (isLoading || (isGenerating && summary === null)) {
     return (
       <section aria-busy className={"flex flex-col gap-3 rounded-md border p-4"}>
@@ -400,7 +378,6 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
     );
   }
 
-  // Error state (only shown if we have no summary at all)
   if (error !== null && summary === null) {
     return (
       <Alert>
@@ -408,7 +385,7 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
         <AlertTitle>Could Not Generate the AI Summary</AlertTitle>
         <AlertDescription className={"flex flex-col items-start gap-3"}>
           {error}
-          <Button disabled={isGenerating} onClick={handleRegenerate} size={"sm"} variant={"outline"}>
+          <Button disabled={isGenerating} onClick={() => void generate()} size={"sm"} variant={"outline"}>
             {isGenerating ? <Spinner data-icon={"inline-start"} /> : <RefreshCwIcon data-icon={"inline-start"} />}
             Try Again
           </Button>
@@ -435,7 +412,7 @@ function AITableSummary({ entryId, tableName }: { entryId: string; tableName: st
             aria-label={"Regenerate Summary"}
             className={"ml-auto"}
             disabled={isGenerating}
-            onClick={handleRegenerate}
+            onClick={() => void generate()}
             size={"icon-sm"}
             type={"button"}
             variant={"ghost"}
@@ -483,11 +460,9 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
 
   const [sorting, setSorting] = useState<SortingState>([]);
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 20 });
-  const defaultColumnVisibility = useMemo(
-    () => getDefaultColumnVisibility(columnKeys, table.rows),
-    [columnKeys, table.rows],
+  const [columnVisibility, setColumnVisibility] = useState<ColumnVisibilityState>(() =>
+    getDefaultColumnVisibility(columnKeys, table.rows),
   );
-  const [columnVisibility, setColumnVisibility] = useState<ColumnVisibilityState>(defaultColumnVisibility);
   const [cellPreview, setCellPreview] = useState<CellPreview | null>(null);
   const [searchText, setSearchText] = useState("");
   const [timestampFrom, setTimestampFrom] = useState("");
@@ -495,22 +470,6 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
   const [fieldFilters, setFieldFilters] = useState<Record<string, string>>({});
   const [isExportingFiltered, setIsExportingFiltered] = useState(false);
   const [areFiltersOpen, setAreFiltersOpen] = useState(false);
-
-  useEffect(() => {
-    setColumnVisibility(defaultColumnVisibility);
-  }, [defaultColumnVisibility]);
-
-  useEffect(() => {
-    const currentTableId = table.id;
-    if (currentTableId === "") {
-      return;
-    }
-    setSearchText("");
-    setTimestampFrom("");
-    setTimestampTo("");
-    setFieldFilters({});
-    setPagination({ pageIndex: 0, pageSize: 20 });
-  }, [table.id]);
 
   const filterableFieldKeys = useMemo(() => {
     const preferred = ["tool_id", "tool", "chamber_id", "wafer_id", "lot_id"];
@@ -600,8 +559,6 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
           </button>
         );
       },
-      enableHiding: true,
-      enableSorting: true,
     }));
   }, [columnKeys, numericKeys]);
 
@@ -684,7 +641,7 @@ function TableRowsDataTable({ table, entryId }: { table: TableSummary; entryId: 
                     <DropdownMenuItem onClick={() => void exportFiltered("json")}>JSON</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <DataTableViewOptions className={"ml-0"} label={"Columns"} table={reactTable} />
+                <DataTableViewOptions table={reactTable} />
               </div>
             </div>
 
@@ -811,15 +768,16 @@ function JsonTreeNode({ label, value, depth }: { label: string | null; value: un
           </div>
         ) : (
           value.map((item) => (
-            <JsonTreeNode depth={depth + 1} key={`${depth}-${safeSerialize(item)}`} label={null} value={item} />
+            <JsonTreeNode depth={depth + 1} key={`${depth}-${JSON.stringify(item)}`} label={null} value={item} />
           ))
         )}
       </div>
     );
   }
 
-  if (isJsonRecord(value)) {
-    const entries = Object.entries(value);
+  const record = asRecord(value);
+  if (record !== null) {
+    const entries = Object.entries(record);
 
     return (
       <div className={"flex flex-col gap-1"}>
@@ -861,14 +819,6 @@ function getLevelClassName(key: string, value: string) {
     return "text-warning";
   }
   return undefined;
-}
-
-function safeSerialize(value: unknown) {
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return "[unserializable value]";
-  }
 }
 
 function getDefaultColumnVisibility(columnKeys: string[], rows: Record<string, unknown>[]) {
@@ -926,10 +876,6 @@ function isNumericColumn(key: string, rows: Record<string, unknown>[]) {
 }
 
 function getPreviewableJsonValue(value: unknown) {
-  if (value === null || value === undefined) {
-    return null;
-  }
-
   if (typeof value === "object") {
     return value;
   }
@@ -951,10 +897,6 @@ function getPreviewableJsonValue(value: unknown) {
   }
 }
 
-function isJsonRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function formatJsonPrimitive(value: unknown) {
   if (value === null) {
     return "null";
@@ -964,11 +906,7 @@ function formatJsonPrimitive(value: unknown) {
     return `"${value}"`;
   }
 
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-
-  return "[unsupported value]";
+  return String(value);
 }
 
 function getJsonValueClassName(value: unknown) {
@@ -984,11 +922,7 @@ function getJsonValueClassName(value: unknown) {
     return "text-violet-400";
   }
 
-  if (typeof value === "boolean") {
-    return "text-emerald-400";
-  }
-
-  return "text-muted-foreground";
+  return "text-emerald-400";
 }
 
 function formatTableCellValue(value: unknown) {
@@ -997,7 +931,7 @@ function formatTableCellValue(value: unknown) {
   }
 
   if (typeof value === "object") {
-    return safeSerialize(value);
+    return JSON.stringify(value);
   }
 
   return String(value);

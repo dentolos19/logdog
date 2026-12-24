@@ -1,19 +1,12 @@
 import {
   type Column,
   type ColumnDef,
-  type ColumnFiltersState,
   type ColumnVisibilityState,
-  createFacetedRowModel,
-  createFacetedUniqueValues,
-  createFilteredRowModel,
   createPaginatedRowModel,
   createSortedRowModel,
-  filterFns,
   flexRender,
   type PaginationState,
-  type Row,
   type RowData,
-  type RowSelectionState,
   sortFns,
   type SortingState,
   stockFeatures,
@@ -47,12 +40,8 @@ import { cn } from "#/lib/utils";
 
 export const dataTableFeatures = tableFeatures({
   ...stockFeatures,
-  facetedRowModel: createFacetedRowModel(),
-  facetedUniqueValues: createFacetedUniqueValues(),
-  filteredRowModel: createFilteredRowModel(),
   paginatedRowModel: createPaginatedRowModel(),
   sortedRowModel: createSortedRowModel(),
-  filterFns,
   sortFns,
 });
 export type DataTableFeatures = typeof dataTableFeatures;
@@ -71,31 +60,17 @@ declare module "@tanstack/react-table" {
 interface DataTableProps<TData extends RowData> {
   columns: ColumnDef<DataTableFeatures, TData>[];
   data: TData[];
-  pageCount?: number;
   toolbar?: (table: TanstackTable<DataTableFeatures, TData>) => React.ReactNode;
   state?: {
     sorting?: SortingState;
-    columnFilters?: ColumnFiltersState;
     columnVisibility?: ColumnVisibilityState;
-    rowSelection?: RowSelectionState;
     pagination?: PaginationState;
   };
   onPaginationChange?: (updater: PaginationState | ((prev: PaginationState) => PaginationState)) => void;
   onSortingChange?: (updater: SortingState | ((prev: SortingState) => SortingState)) => void;
-  onColumnFiltersChange?: (updater: ColumnFiltersState | ((prev: ColumnFiltersState) => ColumnFiltersState)) => void;
   onColumnVisibilityChange?: (
     updater: ColumnVisibilityState | ((prev: ColumnVisibilityState) => ColumnVisibilityState),
   ) => void;
-  onRowSelectionChange?: (updater: RowSelectionState | ((prev: RowSelectionState) => RowSelectionState)) => void;
-  manualPagination?: boolean;
-  manualSorting?: boolean;
-  manualFiltering?: boolean;
-  enableRowSelection?: boolean | ((row: Row<DataTableFeatures, TData>) => boolean);
-  enableSorting?: boolean;
-  enableColumnFilters?: boolean;
-  enableHiding?: boolean;
-  getRowId?: (row: TData, index: number, parent?: Row<DataTableFeatures, TData>) => string;
-  className?: string;
   /** Shown in place of the rows when there are none. */
   empty?: React.ReactNode;
   /** Names the table and makes it a keyboard grid. Every header and cell must hold one button. */
@@ -105,23 +80,11 @@ interface DataTableProps<TData extends RowData> {
 function DataTable<TData extends RowData>({
   columns,
   data,
-  pageCount,
   toolbar,
   state,
   onPaginationChange,
   onSortingChange,
-  onColumnFiltersChange,
   onColumnVisibilityChange,
-  onRowSelectionChange,
-  manualPagination = false,
-  manualSorting = false,
-  manualFiltering = false,
-  enableRowSelection = false,
-  enableSorting = true,
-  enableColumnFilters = true,
-  enableHiding = true,
-  getRowId,
-  className,
   empty = "No results.",
   gridLabel,
 }: DataTableProps<TData>) {
@@ -129,21 +92,10 @@ function DataTable<TData extends RowData>({
     features: dataTableFeatures,
     data,
     columns,
-    pageCount,
     state,
     onPaginationChange,
     onSortingChange,
-    onColumnFiltersChange,
     onColumnVisibilityChange,
-    onRowSelectionChange,
-    manualPagination,
-    manualSorting,
-    manualFiltering,
-    enableRowSelection,
-    enableSorting,
-    enableColumnFilters,
-    enableHiding,
-    getRowId,
   });
 
   const isGrid = gridLabel !== undefined;
@@ -151,7 +103,7 @@ function DataTable<TData extends RowData>({
   const gridNavigation = useGridNavigation(isGrid);
 
   return (
-    <div className={cn("flex flex-col gap-4", className)}>
+    <div className="flex flex-col gap-4">
       {toolbar?.(table)}
       <div className="overflow-hidden rounded-md border">
         {/* The table scrolls inside its frame on larger screens, so the column names stay in view. */}
@@ -185,7 +137,7 @@ function DataTable<TData extends RowData>({
           <TableBody>
             {table.getRowModel().rows.length > 0 ? (
               table.getRowModel().rows.map((row) => (
-                <TableRow data-state={row.getIsSelected() && "selected"} key={row.id}>
+                <TableRow key={row.id}>
                   {row.getVisibleCells().map((cell) => (
                     <TableCell
                       className={cn(cell.column.columnDef.meta?.align === "right" && "text-right tabular-nums")}
@@ -215,20 +167,14 @@ function DataTable<TData extends RowData>({
 function DataTableColumnHeader<TData extends RowData>({
   column,
   title,
-  className,
 }: {
   column: Column<DataTableFeatures, TData>;
   title: string;
-  className?: string;
 }) {
-  if (!column.getCanSort()) {
-    return <div className={cn(className)}>{title}</div>;
-  }
-
   const isRightAligned = column.columnDef.meta?.align === "right";
 
   return (
-    <div className={cn("flex items-center", isRightAligned && "justify-end", className)}>
+    <div className={cn("flex items-center", isRightAligned && "justify-end")}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button className={cn("px-1.5 text-xs", isRightAligned ? "-mr-1.5" : "-ml-1.5")} size="sm" variant="ghost">
@@ -345,21 +291,13 @@ function DataTablePagination<TData extends RowData>({ table }: { table: Tanstack
   );
 }
 
-function DataTableViewOptions<TData extends RowData>({
-  table,
-  label = "View",
-  className,
-}: {
-  table: TanstackTable<DataTableFeatures, TData>;
-  label?: string;
-  className?: string;
-}) {
+function DataTableViewOptions<TData extends RowData>({ table }: { table: TanstackTable<DataTableFeatures, TData> }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button className={cn("ml-auto", className)} size="sm" variant="outline">
+        <Button size="sm" variant="outline">
           <Settings2Icon />
-          {label}
+          Columns
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
@@ -382,4 +320,4 @@ function DataTableViewOptions<TData extends RowData>({
   );
 }
 
-export { DataTable, DataTableColumnHeader, DataTablePagination, DataTableViewOptions };
+export { DataTable, DataTableColumnHeader, DataTableViewOptions };

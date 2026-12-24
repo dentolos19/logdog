@@ -21,7 +21,7 @@ Logdog uses a dark, high-contrast look: near-black surfaces, light gray text, an
 
 - **Colors**: Background `#141414`, foreground `#f4f4f4`, card and popover `#1d1d1d`, muted `#2b2b2b`, secondary, border, and input `#404040`, and primary, accent, and ring `#f9f618` with `#141414` text. Muted text is `#b0b0b0`. Destructive is `oklch(0.704 0.191 22.216)`, success `#22c55e`, and warning `#f59e0b`; all three are readable as text on the background and cards. Charts run from yellow through white to grays.
 - **Radius**: `--radius` is `0.375rem`. The `sm` to `4xl` radius scale is derived from it by fixed offsets.
-- **Fonts**: Inter Variable is the bundled sans font, and `--font-sans` must use that exact family name. `--font-mono` names JetBrains Mono and falls back to the system monospace font, and `--font-serif` names Source Serif 4. Neither is bundled.
+- **Fonts**: Inter Variable is the bundled sans font, and `--font-sans` must use that exact family name. `--font-mono` names JetBrains Mono and falls back to the system monospace font, because it is not bundled.
 - **Shadows and Tracking**: Shadow tokens from `2xs` to `2xl` use a black shadow color with a `4px` vertical offset, and tracking tokens derive from `--tracking-normal`.
 
 ## Layout
