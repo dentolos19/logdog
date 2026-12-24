@@ -18,7 +18,7 @@ Logdog turns raw log files of any format into structured, queryable tables witho
 - [TanStack Start](https://tanstack.com/start/latest) with [React](https://react.dev) for the web app and its routes.
 - [shadcn/ui](https://ui.shadcn.com) and [Tailwind CSS](https://tailwindcss.com) for the interface.
 - [FastAPI](https://fastapi.tiangolo.com) for the server API and parsing pipelines, running in [Cloudflare Containers](https://developers.cloudflare.com/containers) behind a Durable Object.
-- [Cloudflare D1](https://developers.cloudflare.com/d1) for accounts, log groups, and parsed tables, with [Drizzle](https://orm.drizzle.team) migrations, and [R2](https://developers.cloudflare.com/r2) for uploaded files.
+- [Cloudflare D1](https://developers.cloudflare.com/d1) for accounts and log groups, with [Drizzle](https://orm.drizzle.team) migrations, [Durable Objects](https://developers.cloudflare.com/durable-objects) for parsed tables, and [R2](https://developers.cloudflare.com/r2) for uploaded files.
 - [Cloudflare Workers](https://developers.cloudflare.com/workers) for hosting, deployed with [Alchemy](https://alchemy.run) and secrets from [Infisical](https://infisical.com).
 - [OpenRouter](https://openrouter.ai) for AI-assisted parsing, chat, and reports.
 - [Bun](https://bun.sh) and [uv](https://docs.astral.sh/uv) for dependencies, checks, and tests.

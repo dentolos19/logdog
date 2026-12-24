@@ -1,10 +1,10 @@
-"""D1 access through the Worker's data bridge.
+"""SQL access through the Worker's data bridge.
 
-The container cannot use D1 directly, so it sends SQL to the Worker at `LOGDOG_DATA_URL` (decision 0004). There are
-two databases: `main` for accounts, log groups, and processes, and `megabase` for the parsed tables. D1 runs one
-statement at a time and has no interactive transactions: read with `execute`, and write several statements
-atomically with `batch`. Rows from `main` decode `*_at` timestamps to aware datetimes, and JSON columns stay text for
-the caller to parse; rows from `megabase` come back as stored.
+The container cannot use the databases directly, so it sends SQL to the Worker at `LOGDOG_DATA_URL` (decision 0004).
+The main D1 database holds accounts, log groups, and processes, and a megabase per log group holds its parsed tables
+(decision 0012). Both run one statement at a time and have no interactive transactions: read with `execute`, and
+write several statements atomically with `batch`. Rows from the main database decode `*_at` timestamps to aware
+datetimes, and JSON columns stay text for the caller to parse; rows from a megabase come back as stored.
 """
 
 import json
@@ -214,13 +214,18 @@ class Remote:
         )
         return [(item["rows"], item["changes"]) for item in result["results"]]
 
+    def clear(self):
+        response = self.bridge.request("DELETE", self.name)
+        if not response.ok:
+            raise DataError(f"The data bridge answered HTTP {response.status_code}")
+
 
 class Local:
-    """A SQLite database standing in for D1 in tests."""
+    """An in-memory SQLite database standing in for the bridge in tests."""
 
-    def __init__(self, path: str):
+    def __init__(self):
         self.connection = sqlite3.connect(
-            path, check_same_thread=False, isolation_level=None
+            ":memory:", check_same_thread=False, isolation_level=None
         )
         self.connection.row_factory = sqlite3.Row
         # D1 enforces foreign keys.
@@ -252,6 +257,10 @@ class Local:
                 raise SqlError(str(error)) from error
             self.connection.execute("COMMIT")
             return results
+
+    def clear(self):
+        for row in self.all(Statement("SELECT name FROM sqlite_schema"))[0]:
+            self.all(Statement(f'DROP TABLE IF EXISTS "{row["name"]}"'))
 
     def close(self):
         self.connection.close()
@@ -307,6 +316,10 @@ class Database:
         if batch.statements:
             self.backend.batch(batch.statements)
 
+    def clear(self):
+        """Delete a megabase with everything in it."""
+        self.backend.clear()
+
 
 def data_url() -> str:
     return os.environ["LOGDOG_DATA_URL"]
@@ -317,53 +330,51 @@ def bridge() -> Bridge:
     return Bridge(data_url())
 
 
-# Tests open in-memory databases with the migrations Alchemy applies to D1.
-MIGRATIONS = {"main": "migrations", "megabase": "migrations-megabase"}
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def connect(name: str = "main") -> Database:
-    """Open the `main` or `megabase` database at `LOGDOG_DATA_URL`.
+def connect() -> Database:
+    """The main database."""
+    return _connect("main")
 
-    A `sqlite:` URL opens in-memory databases with the migrations applied, for tests; `disconnect()` resets them.
-    """
-    if name not in MIGRATIONS:
-        raise ValueError(f"Unknown database: {name}")
-    with _opening:
-        database = _open.get(name)
-        if database is None:
-            database = _open[name] = _connect(name)
-        return database
+
+def megabase(group_id: str) -> Database:
+    """The parsed tables of one log group."""
+    return _connect(f"megabase/{group_id}")
 
 
 def _connect(name: str) -> Database:
-    if data_url().startswith("sqlite:"):
-        backend = Local(":memory:")
-        for path in sorted((ROOT / MIGRATIONS[name]).glob("*/migration.sql")):
-            backend.script(path.read_text())
-    else:
-        backend = Remote(bridge(), name)
-    return Database(backend, decoded=name == "main")
+    """Open a database at `LOGDOG_DATA_URL`.
+
+    A `sqlite:` URL opens in-memory databases for tests, the main one with the migrations Alchemy applies to D1;
+    `disconnect()` resets them.
+    """
+    main = name == "main"
+    if not data_url().startswith("sqlite:"):
+        return Database(Remote(bridge(), name), decoded=main)
+    with _opening:
+        backend = _open.get(name)
+        if backend is None:
+            backend = _open[name] = Local()
+            for path in (
+                sorted((ROOT / "migrations").glob("*/migration.sql")) if main else ()
+            ):
+                backend.script(path.read_text())
+        return Database(backend, decoded=main)
 
 
-_open: dict[str, Database] = {}
+_open: dict[str, Local] = {}
 _opening = threading.Lock()
 
 
 def disconnect():
     """Close the in-memory test databases so the next `connect` starts empty."""
     with _opening:
-        databases = list(_open.values())
+        for backend in _open.values():
+            backend.close()
         _open.clear()
-    for database in databases:
-        if isinstance(database.backend, Local):
-            database.backend.close()
 
 
 def get_database() -> Database:
     """The main database, as a FastAPI dependency."""
-    return connect("main")
-
-
-def megabase() -> Database:
-    return connect("megabase")
+    return connect()

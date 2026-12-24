@@ -10,7 +10,7 @@ The server container restarts for a new image and sleeps after ten minutes witho
 
 `just environment=staging deploy` creates a separate copy of the app on a `workers.dev` URL, and `just environment=staging destroy` deletes it with its data. The stack adopts nothing, so a deployment fails when a resource name is already taken.
 
-Production's databases, bucket, and Worker are protected: a plan that would replace or delete them, such as after a rename, fails before anything changes. To do it on purpose, deploy without `protect` first. See [0005](../decisions/0005-protect-data-and-public-endpoints.md).
+Production's database, bucket, and Worker, which holds the Durable Objects, are protected: a plan that would replace or delete them, such as after a rename, fails before anything changes. To do it on purpose, deploy without `protect` first. See [0005](../decisions/0005-protect-data-and-public-endpoints.md).
 
 ## Credentials
 
@@ -25,4 +25,4 @@ The [Alchemy Drift workflow](../../.github/workflows/drift.yml) fails, and GitHu
 
 ## Data
 
-Migrations run before the new version serves traffic, so each one must work with the version already running. Export the database from the D1 dashboard before a risky migration. D1 Time Travel can restore an earlier point.
+Migrations run before the new version serves traffic, so each one must work with the version already running. Export the database from the D1 dashboard before a risky migration. D1 Time Travel can restore an earlier point. The parsed tables are in Durable Objects, which have no such export; users can parse a file again to rebuild its tables.

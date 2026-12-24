@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from helpers import fixtures
-from lib.database import connect, megabase
+from lib.database import SqlError, connect, megabase
 from main import app
 from parsers import orchestrator
 from parsers.llm import LlmEngine
@@ -58,12 +58,12 @@ class WorkflowTest(unittest.TestCase):
 
     def test_columns_keep_the_values_of_headers_with_spaces(self):
         self.sign_in()
-        _, process = self.upload(
+        group_id, process = self.upload(
             "tools.csv", b"Tool ID,id,Wafer-Lot\nETCH-1,7,A\nETCH-2,7,B\n"
         )
         self.assertEqual(process["status"], "completed", process["error"])
         table = process["result"]["table_definitions"][0]["table_name"]
-        rows = megabase().execute(f'SELECT * FROM "{table}"').all()
+        rows = megabase(group_id).execute(f'SELECT * FROM "{table}"').all()
         self.assertEqual({row["Tool_ID"] for row in rows}, {"ETCH-1", "ETCH-2"})
         self.assertEqual({row["Wafer_Lot"] for row in rows}, {"A", "B"})
         # The log's own IDs repeat, so they cannot be the key.
@@ -205,17 +205,30 @@ class WorkflowTest(unittest.TestCase):
         # The new result replaces the earlier table, its summary, and nothing is left over.
         self.assertEqual(self.client.get(url).status_code, 404)
         replacement = latest["result"]["table_definitions"][0]["table_name"]
-        self.assertEqual(self.table_names(), [replacement])
+        self.assertEqual(self.table_names(group_id), [replacement])
         self.assertEqual(
             connect().execute("SELECT count(*) FROM log_table_summaries").scalar(), 0
         )
         file_id = latest["file_id"]
         response = self.client.delete(f"/logs/{group_id}/files/{file_id}")
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(self.table_names(), [])
+        self.assertEqual(self.table_names(group_id), [])
 
-    def table_names(self):
-        return [row.table_name for row in megabase().execute("SELECT * FROM tables")]
+    def table_names(self, group_id):
+        registered = megabase(group_id).execute("SELECT * FROM tables")
+        return [row.table_name for row in registered]
+
+    def test_each_group_has_its_own_database(self):
+        self.sign_in()
+        first, process = self.upload("a.csv", b"a,b\n1,2\n3,4\n")
+        second, _ = self.upload("b.csv", b"a,b\n5,6\n7,8\n")
+        table = process["result"]["table_definitions"][0]["table_name"]
+        self.assertEqual(self.table_names(first), [table])
+        self.assertNotIn(table, self.table_names(second))
+        with self.assertRaisesRegex(SqlError, "no such table"):
+            megabase(second).execute(f'SELECT * FROM "{table}"')
+        self.client.delete(f"/logs/{first}")
+        self.assertEqual(len(self.table_names(second)), 1)
 
     def test_a_file_is_not_parsed_twice_at_once(self):
         self.sign_in()
@@ -369,7 +382,7 @@ class WorkflowTest(unittest.TestCase):
         )
         self.assertTrue(tables)
         table = tables[0].table
-        registered = megabase().execute(
+        registered = megabase(group_id).execute(
             "SELECT table_name FROM tables WHERE table_name=?", (table,)
         )
         self.assertIsNotNone(registered.first())
@@ -399,11 +412,8 @@ class WorkflowTest(unittest.TestCase):
 
         response = self.client.delete(f"/logs/{group_id}")
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertIsNone(
-            megabase()
-            .execute("SELECT table_name FROM tables WHERE table_name=?", (table,))
-            .first()
-        )
+        remaining = megabase(group_id).execute("SELECT name FROM sqlite_schema")
+        self.assertEqual(remaining.all(), [])
         self.assertEqual(connect().execute("SELECT COUNT(*) FROM assets").scalar(), 0)
         self.assertEqual(
             connect().execute("SELECT COUNT(*) FROM log_files").scalar(), 0

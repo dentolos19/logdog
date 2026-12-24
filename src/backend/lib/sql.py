@@ -246,7 +246,7 @@ class _QueryValidator:
 
         if isinstance(node, ast.SelectStmt) and (node.intoClause or node.lockingClause):
             raise QueryValidationError("Only read-only SELECT queries are allowed.")
-        # One runaway recursion would keep the shared database busy for everyone.
+        # One runaway recursion would keep the log group's database busy.
         if isinstance(node, ast.SelectStmt) and (
             node.withClause and node.withClause.recursive
         ):
@@ -323,7 +323,7 @@ _READ_ONLY_ACTIONS = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION}
 
 
 def check_sqlite_query(sql: str, tables: Mapping[str, Sequence[str]]) -> None:
-    """Compile a prepared query with SQLite's own parser, which has the last word on what D1 would run.
+    """Compile a prepared query with SQLite's own parser, which has the last word on what the database would run.
 
     PostgreSQL and SQLite can read the same text differently, so the query must also be one SQLite statement that
     only reads `tables`, given as each table's column names.

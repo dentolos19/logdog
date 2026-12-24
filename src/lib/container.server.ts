@@ -21,7 +21,7 @@ type ServerEnv = BridgeEnv & Record<(typeof SERVER_KEYS)[number], string>;
 
 /** The Python API server, one container behind the `SERVER` Durable Object namespace. */
 export class Server extends Container<ServerEnv> {
-  // The container reaches D1 and R2 through `DataBridge`. It is registered here instead of with `outboundByHost`, whose
+  // The container reaches its data through `DataBridge`. It is registered here instead of with `outboundByHost`, whose
   // handlers live in module state that the library's proxy entrypoint cannot see under `alchemy dev`.
   override async onStart() {
     const exports = this.ctx.exports as unknown as { DataBridge: (options: { props: object }) => Fetcher };
@@ -36,7 +36,7 @@ export class Server extends Container<ServerEnv> {
   };
 }
 
-/** Serves the container's data requests with this Worker's D1 and R2 bindings (decision 0004). */
+/** Serves the container's data requests with this Worker's bindings (decision 0004). */
 export class DataBridge extends WorkerEntrypoint<BridgeEnv> {
   override fetch(request: Request) {
     return serveBindings(request, new URL(request.url).pathname.slice(1), this.env);

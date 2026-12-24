@@ -1,6 +1,6 @@
 # Agent Instructions
 
-Logdog parses uploaded log files of any format into queryable tables and lets users explore them with tables, an AI chat assistant, and generated reports. It runs as a Cloudflare Worker with two D1 databases and an R2 bucket, and its Python server in `src/backend` runs in a Cloudflare Container.
+Logdog parses uploaded log files of any format into queryable tables and lets users explore them with tables, an AI chat assistant, and generated reports. It runs as a Cloudflare Worker with a D1 database, a Durable Object for each log group's parsed tables, and an R2 bucket, and its Python server in `src/backend` runs in a Cloudflare Container.
 
 ## Commands
 

@@ -34,6 +34,7 @@ from pydantic import BaseModel, Field
 from lib.ai import GenerativeModel
 from lib.database import (
     Database,
+    DataError,
     Row,
     SqlError,
     connect,
@@ -524,13 +525,7 @@ def delete_log_group(
         database=database, group_id=group_id, user_id=current_user.id
     )
 
-    # Collect megabase table names and orphan asset IDs before cascade deletion
-    table_names = [
-        row.table
-        for row in database.execute(
-            'SELECT "table" FROM log_tables WHERE group_id=?', (group.id,)
-        )
-    ]
+    # Collect orphan asset IDs before cascade deletion
     orphan_asset_ids = {
         row.asset_id
         for row in database.execute(
@@ -541,8 +536,11 @@ def delete_log_group(
     # Delete the group; foreign keys cascade to its files, tables, messages, processes, reports, and summaries
     database.execute("DELETE FROM log_groups WHERE id=?", (group.id,))
 
-    # Drop its megabase tables, only now that nothing lists them
-    drop_tables(table_names)
+    # Delete its megabase, only now that nothing lists its tables
+    try:
+        megabase(group.id).clear()
+    except DataError:
+        logger.exception("Could not delete the tables of log group %s", group.id)
 
     # Delete orphan storage assets that no log file references
     if orphan_asset_ids:
@@ -620,7 +618,7 @@ def _get_table_records(
     )
     _require_owned_table(database=database, group_id=group.id, table_name=table_name)
 
-    return group_rows_by_extra(all_records(megabase(), table_name))
+    return group_rows_by_extra(all_records(megabase(group.id), table_name))
 
 
 def _csv_value(value: Any) -> str:
@@ -890,7 +888,7 @@ def delete_log_file_route(
         batch.execute("DELETE FROM log_files WHERE id=?", (log_file.id,))
 
     # Drop its megabase tables, only now that nothing lists them
-    drop_tables(table_names)
+    drop_tables(group.id, table_names)
 
     # Delete the underlying asset if no other files reference it
     delete_file(asset_id=log_file.asset_id, db=database)
@@ -1252,7 +1250,7 @@ def _group_context(
         return "No parsed tables are available for this log group."
 
     lines: list[str] = ["Log data context:", ""]
-    megabase_database = megabase()
+    megabase_database = megabase(group_id)
     for table in tables:
         lines.append(f"Table: {table.table}")
         if with_schema:
@@ -1387,7 +1385,7 @@ def get_group_stats(
     table_count = len(tables)
     table_row_counts: dict[str, int] = {}
     total_rows = 0
-    megabase_database = megabase()
+    megabase_database = megabase(group.id)
     for table in tables:
         try:
             row_count = count_rows(megabase_database, table.table)
@@ -1467,9 +1465,9 @@ def get_insights(
     return LogInsightReport(**json.loads(log_report.content))
 
 
-def _fetch_table_rows_for_summary(table_name: str) -> str:
+def _fetch_table_rows_for_summary(group_id: str, table_name: str) -> str:
     """Fetch schema + sample rows from a specific megabase table for summarization."""
-    database = megabase()
+    database = megabase(group_id)
     # Fetch schema
     try:
         schema = describe_table(database, table_name)
@@ -1541,7 +1539,7 @@ def summarize_table(
     )
     _require_owned_table(database=database, group_id=group.id, table_name=table_name)
 
-    context = _fetch_table_rows_for_summary(table_name)
+    context = _fetch_table_rows_for_summary(group.id, table_name)
 
     system_prompt = (
         "You are an expert log analyst. Analyze the provided log table data and generate a concise, "
@@ -1611,15 +1609,15 @@ def execute_group_query(
 
     start_time = time.monotonic()
     try:
-        # Parsed tables live in their own D1 database, so a query can never reach accounts or other groups'
-        # metadata. The validator and SQLite's own compiler both limit it to reading this group's tables.
+        # Each group's tables live in their own database, so a query can never reach accounts or other groups. The
+        # validator and SQLite's own compiler both limit it to reading.
         sql_text = prepare_query(sql_text, set(tables), QUERY_RESULT_LIMIT)
         check_sqlite_query(sql_text, tables)
-        raw_rows = megabase().execute(sql_text).all()
+        raw_rows = megabase(group.id).execute(sql_text).all()
         elapsed_ms = (time.monotonic() - start_time) * 1000
 
         columns = [str(col) for col in raw_rows[0]] if raw_rows else []
-        # D1 returns a binary value as an array of its bytes.
+        # The bridge returns a binary value as an array of its bytes.
         rows = [
             [
                 json.dumps(value) if isinstance(value, list) else value
@@ -1779,7 +1777,7 @@ def generate_workbook_report(
         summary_sheet.add_chart(chart, "E3")
 
     # Data sheets
-    megabase_database = megabase()
+    megabase_database = megabase(group.id)
     row_index += 1
     for column, label in enumerate(("Sheet", "Rows", "Rows Included"), start=1):
         summary_sheet.cell(row=row_index, column=column, value=label)

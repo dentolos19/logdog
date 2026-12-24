@@ -169,8 +169,8 @@ def forget_tables(batch: Batch, group_id: str, table_names: set[str]) -> None:
     )
 
 
-def drop_tables(table_names: Iterable[str]) -> None:
-    tables = megabase()
+def drop_tables(group_id: str, table_names: Iterable[str]) -> None:
+    tables = megabase(group_id)
     for table_name in table_names:
         try:
             megabase_drop_table(tables, table_name)
@@ -869,7 +869,7 @@ def _persist_artifacts(
     The batch is guarded on the process still running, so a file deleted mid-parse leaves no orphaned tables. The
     tables of the file's earlier processes are replaced only here, so a failed parse keeps the data it had.
     """
-    tables = megabase()
+    tables = megabase(group_id)
     created: list[str] = []
     try:
         for table_definition in result.table_definitions:
@@ -903,9 +903,9 @@ def _persist_artifacts(
             if replaced:
                 forget_tables(batch, group_id, replaced)
     except Exception:
-        drop_tables(created)
+        drop_tables(group_id, created)
         raise
-    drop_tables(replaced)
+    drop_tables(group_id, replaced)
 
 
 def _create_table(database: Database, table_definition: TableDefinition) -> None:

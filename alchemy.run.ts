@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 
 import type { Server } from "./src/lib/container.server.ts";
+import type { Megabase } from "./src/lib/megabase.server.ts";
 
 const workerName = "logdog";
 const productionStage = "production";
@@ -25,9 +26,9 @@ const turnstileTestSecret = "1x0000000000000000000000000000000AA";
 
 /**
  * Derives every resource name from `workerName`: the app Worker is `logdog-app`, the container `logdog-backend`, and
- * the databases and bucket `logdog` and `logdog-megabase`. Every stage other than production appends its own name, so
- * `logdog-backend` becomes `logdog-backend-staging`. Names only allow lowercase letters, digits, and hyphens, so
- * `dev_dennise` becomes `dev-dennise`.
+ * the database and bucket `logdog`. Every stage other than production appends its own name, so `logdog-backend` becomes
+ * `logdog-backend-staging`. Names only allow lowercase letters, digits, and hyphens, so `dev_dennise` becomes
+ * `dev-dennise`.
  */
 const names = Effect.gen(function* () {
   const { stage } = yield* Stack;
@@ -46,10 +47,10 @@ export const Database = Effect.gen(function* () {
   return yield* Cloudflare.D1.Database("Database", { name: name(), migrations: "./migrations" });
 }).pipe(protectProduction);
 
-/** The parsed tables, created at runtime, kept apart from the main database. See decision 0004. */
-export const Megabase = Effect.gen(function* () {
+/** The parsed tables from before decision 0012. Nothing reads them; delete this once their copy is confirmed. */
+export const OldMegabase = Effect.gen(function* () {
   const name = yield* names;
-  return yield* Cloudflare.D1.Database("Megabase", { name: name("megabase"), migrations: "./migrations-megabase" });
+  return yield* Cloudflare.D1.Database("Megabase", { name: name("megabase") });
 }).pipe(protectProduction);
 
 /** The uploaded log files. */
@@ -111,7 +112,8 @@ export const App = Cloudflare.Website.Vite(
         QUERY_LIMIT: Cloudflare.RateLimit("QUERY_LIMIT", { namespaceId: 1205, simple: { limit: 120, period: 60 } }),
 
         DATABASE: yield* Database,
-        MEGABASE: yield* Megabase,
+        // One object per log group, holding its parsed tables. See decision 0012.
+        MEGABASE: Cloudflare.DurableObject<Megabase>("Megabase", { className: "Megabase" }),
         BUCKET: yield* Bucket,
         // The whole Python API runs in one container instance. See decision 0002.
         SERVER: Cloudflare.Container<Server>("Server", {
@@ -157,6 +159,8 @@ export default Alchemy.Stack(
           ),
   },
   Effect.gen(function* () {
+    const { stage } = yield* Stack;
+    if (stage === productionStage) yield* OldMegabase;
     const app = yield* App;
     return { url: app.url };
   }),

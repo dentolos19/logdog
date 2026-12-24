@@ -25,7 +25,7 @@ Logdog turns raw log files into structured, queryable tables without format-spec
 - An upload takes up to 20 files and 25 MB in total. An archive holds up to 100 files of 10 MB each and 50 MB in total, nested two levels deep, and a workbook sheet up to 10,000 rows and 200,000 cells. An upload is checked as a whole before any file is saved. An archive or workbook that is over a limit or malformed fails instead of losing data silently. The limits are constants in [`orchestrator.py`](src/backend/parsers/orchestrator.py).
 - The AI extracts rows for one file or archive in up to 100 calls of up to 20 records each, within eight minutes. Records beyond that are parsed without the AI, and the process lists a warning.
 - A table holds up to 100 columns, and further fields go to its `extra` column. Tables from binary files hold only the first 256 KB and 500,000 characters of text; the original file stays complete.
-- Chat queries are read-only and reach only the current group's tables, including inside subqueries and common table expressions. They may use common aggregate, date, text, numeric, and window functions, but no custom functions, custom operators, or database metadata. Results stop at 500 rows, and D1 stops a query after 30 seconds.
+- Chat queries are read-only and reach only the current group's tables, including inside subqueries and common table expressions. They may use common aggregate, date, text, numeric, and window functions, but no custom functions, custom operators, or database metadata. Results stop at 500 rows, and Cloudflare stops a query after 30 seconds of processing.
 
 ## Scope
 

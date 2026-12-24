@@ -1,21 +1,32 @@
 import { expect, test } from "bun:test";
 
-import { serveData } from "#/lib/data-bridge.server";
+import { serveData, serveMegabase } from "#/lib/data-bridge.server";
+import { objectExecutor } from "#/lib/database/sqlite";
 
 import { MemoryBucket } from "./helpers/bucket";
-import { executor, sqlite } from "./helpers/sqlite";
+import { executor, objectStorage, sqlite } from "./helpers/sqlite";
+
+const GROUP = "0b3f8c1e-0000-4000-8000-00000000000a";
+const OTHER_GROUP = "0b3f8c1e-0000-4000-8000-00000000000b";
 
 function bridge() {
-  const main = sqlite("migrations");
-  const megabase = sqlite("migrations-megabase");
+  const database = executor(sqlite());
+  const objects = new Map<string, DurableObjectStorage>();
+  const megabase = (groupId: string) => {
+    const storage = objects.get(groupId) ?? objectStorage();
+    objects.set(groupId, storage);
+    const fetch = (request: Request) => serveMegabase(request, objectExecutor(storage), () => storage.deleteAll());
+    return { fetch: fetch as Fetcher["fetch"] };
+  };
   const bucket = new MemoryBucket();
   const send = (path: string, init?: RequestInit) =>
     serveData(new Request(`http://192.0.2.1/${path}`, init), path.split("?")[0], {
-      databases: { main: executor(main), megabase: executor(megabase) },
+      database,
+      megabase,
       bucket: bucket.binding(),
     });
   const post = (path: string, body: unknown) => send(path, { method: "POST", body: JSON.stringify(body) });
-  return { bucket, send, post };
+  return { bucket, objects, send, post };
 }
 
 test("queries bind parameters and report changed rows", async () => {
@@ -35,20 +46,43 @@ test("queries bind parameters and report changed rows", async () => {
   expect(rows[0].created_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
 });
 
-test("the databases are separate", async () => {
-  const { post } = bridge();
-  await post("megabase/batch", {
+test("each log group has its own database", async () => {
+  const { objects, post, send } = bridge();
+  const url = `megabase/${GROUP}`;
+  await post(`${url}/batch`, {
     statements: [
       { sql: 'CREATE TABLE "parsed" ("id" TEXT PRIMARY KEY NOT NULL, "message" TEXT)' },
-      { sql: "INSERT INTO tables (table_name, schema_json) VALUES (?, ?)", params: ["parsed", "{}"] },
+      { sql: 'INSERT INTO "parsed" VALUES (?, ?)', params: ["1", "started"] },
     ],
   });
-  const parsed = await post("megabase/query", { sql: "SELECT table_name FROM tables" });
-  expect(await parsed.json()).toEqual({ rows: [{ table_name: "parsed" }], changes: 0 });
-  // Accounts live only in the main database, so parsed-table SQL can never reach them.
-  const hidden = await post("megabase/query", { sql: "SELECT * FROM users" });
-  expect(hidden.status).toBe(500);
-  expect(((await hidden.json()) as { error: string }).error).toContain("no such table");
+  const parsed = await post(`${url}/query`, { sql: "SELECT message, CAST('ab' AS BLOB) AS bytes FROM parsed" });
+  expect(await parsed.json()).toEqual({ rows: [{ message: "started", bytes: [97, 98] }], changes: 0 });
+  // Parsed-table SQL can never reach accounts or another group's tables.
+  for (const [group, table] of [
+    [GROUP, "users"],
+    [OTHER_GROUP, "parsed"],
+  ]) {
+    const hidden = await post(`megabase/${group}/query`, { sql: `SELECT * FROM ${table}` });
+    expect(hidden.status).toBe(500);
+    expect(((await hidden.json()) as { error: string }).error).toContain("no such table");
+  }
+
+  const failed = await post(`${url}/batch`, {
+    statements: [
+      { sql: 'INSERT INTO "parsed" VALUES (?, ?)', params: ["2", "stopped"] },
+      { sql: 'INSERT INTO "parsed" VALUES (?, ?)', params: ["1", "again"] },
+    ],
+  });
+  expect(((await failed.json()) as { error: string }).error).toContain("UNIQUE");
+  const count = await post(`${url}/query`, { sql: "SELECT count(*) AS n FROM parsed" });
+  expect(((await count.json()) as { rows: unknown[] }).rows).toEqual([{ n: 1 }]);
+
+  expect((await send(url)).status).toBe(405);
+  expect((await send(url, { method: "DELETE" })).status).toBe(204);
+  expect((await post(`${url}/query`, { sql: "SELECT * FROM parsed" })).status).toBe(500);
+  expect((await post("megabase/not-a-group/query", { sql: "SELECT 1" })).status).toBe(404);
+  expect((await post(`${url}/other`, { sql: "SELECT 1" })).status).toBe(404);
+  expect(objects.size).toBe(2);
 });
 
 test("batches apply atomically", async () => {

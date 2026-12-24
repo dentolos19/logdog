@@ -1,6 +1,7 @@
-"""The parsed tables, one SQLite table each, in the `megabase` D1 database (decision 0004).
+"""The parsed tables, one SQLite table each, in their log group's own database (decision 0012).
 
-Each parsed table is created at runtime from its column schema and recorded in the `tables` registry. Values are
+Each parsed table is created at runtime from its column schema and recorded in the `tables` registry, which the
+first one creates. Values are
 stored as SQLite understands them: timestamps as UTC ISO 8601 text with milliseconds, booleans as `0` and `1`, JSON
 as text, and bytes as hex text.
 """
@@ -11,10 +12,16 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from lib.database import Database
+from lib.database import NOW, Database
 from parsers.normalization import sanitize_db_value
 
 PAGE_ROWS = 5000
+
+REGISTRY = f"""CREATE TABLE IF NOT EXISTS tables (
+    table_name TEXT PRIMARY KEY NOT NULL,
+    schema_json TEXT NOT NULL,
+    created_at TEXT DEFAULT ({NOW}) NOT NULL
+)"""
 
 TYPES = {
     "text": "TEXT",
@@ -97,6 +104,7 @@ def create_table(db: Database, table_name: str, schema: dict) -> None:
     schema = _ensure_id_column(schema)
     columns = ", ".join(_column_sql(column) for column in schema["columns"])
     with db.batch() as batch:
+        batch.execute(REGISTRY)
         batch.execute(f"CREATE TABLE {quote(table_name)} ({columns})")
         batch.execute(
             "INSERT INTO tables (table_name, schema_json) VALUES (?,?)",
@@ -131,7 +139,7 @@ def _value(value: Any) -> Any:
 
 
 def insert_records(db: Database, table_name: str, records: list[dict]) -> None:
-    """Insert rows in as few statements as D1's size limit allows."""
+    """Insert rows in as few statements as the statement size limit allows."""
     schema = describe_table(db, table_name)
     names = [column["name"] for column in schema["columns"]]
     rows = []

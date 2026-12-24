@@ -2,15 +2,22 @@ import { z } from "zod";
 
 import { bind, d1Executor, type Executor } from "#/lib/database/sqlite";
 
-// The Python container cannot use Worker bindings, so it reaches D1 and R2 through this protocol (decision 0004).
+// The Python container cannot use Worker bindings, so it reaches its data through this protocol (decision 0004).
 // `DataBridge` in `container.server.ts` serves it to the container.
 
 // An IP address, not a hostname: local workerd resolves an intercepted hostname through DNS and fails to start the
 // container when it doesn't exist. 192.0.2.1 is reserved for documentation (RFC 5737), so it never reaches a real host.
 export const DATA_HOST = "192.0.2.1";
 
-export type Bindings = { databases: Record<"main" | "megabase", Executor>; bucket: R2Bucket };
-export type BridgeEnv = { DATABASE: D1Database; MEGABASE: D1Database; BUCKET: R2Bucket };
+export type Bindings = {
+  database: Executor;
+  /** The object that holds a log group's parsed tables. */
+  megabase: (groupId: string) => Pick<Fetcher, "fetch">;
+  bucket: R2Bucket;
+};
+export type BridgeEnv = { DATABASE: D1Database; MEGABASE: DurableObjectNamespace; BUCKET: R2Bucket };
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 const Parameter = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const Statement = z.object({ sql: z.string().min(1), params: z.array(Parameter).optional() });
@@ -81,7 +88,7 @@ async function listObjects(url: URL, bucket: R2Bucket) {
   });
 }
 
-async function serveSql(request: Request, executor: Executor, action: string) {
+async function serveSql(request: Request, executor: Executor, action: "query" | "batch") {
   if (request.method !== "POST") return failure(405, "Use POST for SQL.");
   const body = await request.text();
   if (action === "query") {
@@ -94,12 +101,40 @@ async function serveSql(request: Request, executor: Executor, action: string) {
   return Response.json({ results: await executor.batch(decoded.statements.map(statement)) });
 }
 
-/** Serves one bridge request; `path` is the part after the bridge root, such as `main/query` or `objects/a/b.log`. */
-export async function serveData(request: Request, path: string, { databases, bucket }: Bindings): Promise<Response> {
+// SQL and storage errors go back to the trusted container so its logs show the failing statement.
+const failed = (error: unknown) => failure(500, error instanceof Error ? error.message : "The data bridge failed.");
+
+const isAction = (action: string | undefined): action is "query" | "batch" => action === "query" || action === "batch";
+
+/** Serves a request that reached a log group's object: SQL at `megabase/<group>/<action>`, or DELETE to clear it. */
+export async function serveMegabase(request: Request, executor: Executor, clear: () => Promise<void>) {
   try {
-    const [name, action, ...rest] = path.split("/");
-    if ((name === "main" || name === "megabase") && (action === "query" || action === "batch") && !rest.length)
-      return await serveSql(request, databases[name], action);
+    const action = new URL(request.url).pathname.split("/")[3];
+    if (isAction(action)) return await serveSql(request, executor, action);
+    if (request.method !== "DELETE") return failure(405, "Use DELETE to clear a log group.");
+    await clear();
+    return new Response(null, { status: 204 });
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+/** Serves one bridge request; `path` is the part after the bridge root, such as `main/query` or `objects/a/b.log`. */
+export async function serveData(
+  request: Request,
+  path: string,
+  { database, megabase, bucket }: Bindings,
+): Promise<Response> {
+  try {
+    const parts = path.split("/");
+    if (parts[0] === "main" && parts.length === 2 && isAction(parts[1]))
+      return await serveSql(request, database, parts[1]);
+    if (
+      parts[0] === "megabase" &&
+      UUID.test(parts[1] ?? "") &&
+      (parts.length === 2 || (parts.length === 3 && isAction(parts[2])))
+    )
+      return await megabase(parts[1]).fetch(request);
     if (path === "objects") {
       if (request.method !== "GET") return failure(405, "Use GET to list objects.");
       return await listObjects(new URL(request.url), bucket);
@@ -110,14 +145,14 @@ export async function serveData(request: Request, path: string, { databases, buc
     }
     return failure(404, "Unknown data bridge path.");
   } catch (error) {
-    // SQL and storage errors go back to the trusted container so its logs show the failing statement.
-    return failure(500, error instanceof Error ? error.message : "The data bridge failed.");
+    return failed(error);
   }
 }
 
 export function serveBindings(request: Request, path: string, env: BridgeEnv) {
   return serveData(request, path, {
-    databases: { main: d1Executor(env.DATABASE), megabase: d1Executor(env.MEGABASE) },
+    database: d1Executor(env.DATABASE),
+    megabase: (groupId) => env.MEGABASE.getByName(groupId),
     bucket: env.BUCKET,
   });
 }
