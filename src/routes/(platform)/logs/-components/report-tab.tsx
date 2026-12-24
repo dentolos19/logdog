@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { AlertTriangleIcon, FileTextIcon, RefreshCwIcon, SparklesIcon, TableIcon } from "lucide-react";
+import { AlertTriangleIcon, DownloadIcon, FileTextIcon, RefreshCwIcon, SparklesIcon, TableIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -22,6 +22,7 @@ import {
 import { StatStrip } from "#/routes/(platform)/-components/stat-strip";
 import { InsightItems, InsightList } from "#/routes/(platform)/logs/-components/insight-list";
 import { SeverityBadge } from "#/routes/(platform)/logs/-components/severity-badge";
+import { saveWordReport } from "#/routes/(platform)/logs/-components/word-report";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -46,6 +47,7 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
   const [report, setReport] = useState<LogInsightReport | null>(null);
   const [loadingReport, setLoadingReport] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Group stats state
@@ -100,6 +102,18 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
       setGenerating(false);
     }
   }, [logGroupId]);
+
+  const handleDownload = async () => {
+    if (report === null) return;
+    setDownloading(true);
+    try {
+      await saveWordReport(logGroupId, report, tableNames, stats);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not download the report.");
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   // ── Per-Table Reports ──────────────────────────────────────────────────
 
@@ -244,10 +258,21 @@ export function ReportTab({ logGroupId, tableNames }: ReportTabProps) {
         <section className={"flex flex-col gap-4"}>
           <div className={"flex flex-wrap items-center justify-between gap-2"}>
             <h2 className={"font-semibold"}>AI Insight Report</h2>
-            <Button disabled={generating} onClick={() => void handleGenerate()} size={"sm"} variant={"outline"}>
-              {generating ? <Spinner data-icon={"inline-start"} /> : <RefreshCwIcon data-icon={"inline-start"} />}
-              {generating ? "Generating…" : "Regenerate Report"}
-            </Button>
+            <div className={"flex flex-wrap gap-2"}>
+              <Button disabled={generating} onClick={() => void handleGenerate()} size={"sm"} variant={"ghost"}>
+                {generating ? <Spinner data-icon={"inline-start"} /> : <RefreshCwIcon data-icon={"inline-start"} />}
+                {generating ? "Generating…" : "Regenerate"}
+              </Button>
+              <Button
+                disabled={downloading || generating}
+                onClick={() => void handleDownload()}
+                size={"sm"}
+                variant={"outline"}
+              >
+                {downloading ? <Spinner data-icon={"inline-start"} /> : <DownloadIcon data-icon={"inline-start"} />}
+                Download Word
+              </Button>
+            </div>
           </div>
 
           <Card size={"sm"}>

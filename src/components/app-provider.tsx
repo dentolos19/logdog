@@ -9,7 +9,12 @@ export default function AppProvider({ children }: { children: ReactNode }) {
     <AuthProvider>
       <TooltipProvider>
         {children}
-        <Toaster />
+        <Toaster
+          // Below the page header and tabs, and clear of the chat input at the bottom.
+          mobileOffset={{ top: 104 }}
+          offset={{ top: 104 }}
+          position={"top-center"}
+        />
       </TooltipProvider>
     </AuthProvider>
   );

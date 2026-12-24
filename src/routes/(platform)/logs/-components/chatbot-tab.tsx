@@ -46,7 +46,9 @@ import { ChatMessageItem, getMessageWidgets } from "#/routes/(platform)/logs/-co
 type ChatbotTabProps = {
   entryId: string;
   groupName: string;
-  tables: Array<{ id: string; name: string }>;
+  onShowData: () => void;
+  /** `null` until they are loaded. */
+  tables: Array<{ id: string; name: string }> | null;
 };
 
 type StarterMessage = {
@@ -61,16 +63,29 @@ const STARTER_MESSAGES: StarterMessage[] = [
       "Summarize all logs in this group. Use sensible defaults: count rows, preview data, check fields, and describe each table. Do not ask what to include.",
   },
   {
-    display: "Show me a summary of all uploaded data",
-    prompt:
-      "Show me a summary of all uploaded data across every table. Use sensible defaults and do not ask follow-up questions.",
-  },
-  {
-    display: "Are there any anomalies or errors across all tables?",
+    display: "Find errors and anomalies",
     prompt:
       "Are there any anomalies or errors across all tables? Look for error counts, status failures, spikes, null-heavy columns, and unusual values. Do not ask clarifying questions.",
   },
+  {
+    display: "Chart activity over time",
+    prompt:
+      "Chart how many rows each table has over time, using its timestamp column. Skip tables without one. Use sensible defaults and do not ask clarifying questions.",
+  },
 ];
+
+/** Shows a starter as the short text the user picked instead of the detailed prompt it sends. */
+function withStarterText(message: UIMessage): UIMessage {
+  if (message.role !== "user") return message;
+  return {
+    ...message,
+    parts: message.parts.map((part) => {
+      if (part.type !== "text") return part;
+      const starter = STARTER_MESSAGES.find(({ prompt }) => prompt === part.content);
+      return starter === undefined ? part : { ...part, content: starter.display };
+    }),
+  };
+}
 
 const MAX_PERSISTED_MESSAGES = 500;
 const MAX_MESSAGE_CONTENT_LENGTH = 100_000;
@@ -179,10 +194,10 @@ function ThinkingIndicator() {
   );
 }
 
-export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
+export function ChatbotTab({ entryId, groupName, onShowData, tables }: ChatbotTabProps) {
   const tableNameMap = useMemo(() => {
     const map: Record<string, string> = {};
-    for (const table of tables) {
+    for (const table of tables ?? []) {
       if (table.id !== table.name) {
         map[table.id] = table.name;
       }
@@ -315,7 +330,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
     }
   }, [entryId, setMessages, stop]);
 
-  const visibleMessages = useMemo(() => messages.filter(hasVisibleContent), [messages]);
+  const visibleMessages = useMemo(() => messages.filter(hasVisibleContent).map(withStarterText), [messages]);
   const hasMessages = visibleMessages.length > 0;
   const lastMessageIsAssistant = useMemo(
     () => hasMessages && visibleMessages[visibleMessages.length - 1].role === "assistant",
@@ -324,7 +339,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
 
   // Generate AI suggestions after each complete assistant response
   useEffect(() => {
-    if (!lastMessageIsAssistant || isLoading || isHydrating) {
+    if (!lastMessageIsAssistant || isLoading || isHydrating || tables === null) {
       return;
     }
 
@@ -385,7 +400,7 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
       .finally(() => {
         setIsGeneratingSuggestions(false);
       });
-  }, [lastMessageIsAssistant, isLoading, isHydrating, entryId, visibleMessages, tables.length]);
+  }, [lastMessageIsAssistant, isLoading, isHydrating, entryId, visibleMessages, tables]);
 
   // The input is disabled during a response, so it gets the focus back afterwards. A saved chat that
   // only loaded leaves the focus alone, or a phone would open its keyboard over the messages.
@@ -419,31 +434,46 @@ export function ChatbotTab({ entryId, groupName, tables }: ChatbotTabProps) {
                   <Spinner />
                 </div>
               ) : !hasMessages ? (
-                <Empty className="mx-auto max-w-xl border-0 py-10">
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <BotIcon />
-                    </EmptyMedia>
-                    <EmptyTitle>Ask about {groupName}</EmptyTitle>
-                    <EmptyDescription>
-                      Query tables, summarize patterns, and investigate unusual activity in this log group.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  <EmptyContent>
-                    {STARTER_MESSAGES.map((message) => (
-                      <Button
-                        className="h-auto w-full justify-start py-3 text-left whitespace-normal"
-                        disabled={isLoading}
-                        key={message.display}
-                        onClick={() => void sendMessage(message.prompt)}
-                        variant="outline"
-                      >
-                        <SparklesIcon data-icon="inline-start" />
-                        {message.display}
-                      </Button>
-                    ))}
-                  </EmptyContent>
-                </Empty>
+                tables?.length === 0 ? (
+                  <Empty className="mx-auto max-w-xl border-0 py-10">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <BotIcon />
+                      </EmptyMedia>
+                      <EmptyTitle>Nothing to Ask About Yet</EmptyTitle>
+                      <EmptyDescription>
+                        The assistant answers from parsed tables. Upload a log file first, then come back here.
+                      </EmptyDescription>
+                    </EmptyHeader>
+                    <Button onClick={onShowData}>Go to Data</Button>
+                  </Empty>
+                ) : (
+                  <Empty className="mx-auto max-w-xl border-0 py-10">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <BotIcon />
+                      </EmptyMedia>
+                      <EmptyTitle>Ask about {groupName}</EmptyTitle>
+                      <EmptyDescription>
+                        Query tables, summarize patterns, and investigate unusual activity in this log group.
+                      </EmptyDescription>
+                    </EmptyHeader>
+                    <EmptyContent>
+                      {STARTER_MESSAGES.map((message) => (
+                        <Button
+                          className="h-auto w-full justify-start py-3 text-left whitespace-normal"
+                          disabled={isLoading}
+                          key={message.display}
+                          onClick={() => void sendMessage(message.prompt)}
+                          variant="outline"
+                        >
+                          <SparklesIcon data-icon="inline-start" />
+                          {message.display}
+                        </Button>
+                      ))}
+                    </EmptyContent>
+                  </Empty>
+                )
               ) : (
                 <>
                   {visibleMessages.map((message) => (

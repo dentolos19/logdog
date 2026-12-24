@@ -1,5 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { DownloadIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import {
+  DownloadIcon,
+  EllipsisVerticalIcon,
+  FileSpreadsheetIcon,
+  FileTextIcon,
+  PencilIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -17,6 +24,12 @@ import {
 } from "#/components/ui/alert-dialog";
 import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "#/components/ui/dropdown-menu";
 import { Field, FieldContent, FieldError, FieldGroup, FieldLabel } from "#/components/ui/field";
 import { Input } from "#/components/ui/input";
 import { Skeleton } from "#/components/ui/skeleton";
@@ -29,7 +42,9 @@ import {
   createLogProcess,
   deleteLogGroup,
   downloadWorkbookReport,
+  getGroupStats,
   getLogGroup,
+  getLogReport,
   listLogFiles,
   listLogProcesses,
   type LogFile,
@@ -39,10 +54,13 @@ import {
 } from "#/lib/logs";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
 import { ChatbotTab } from "#/routes/(platform)/logs/-components/chatbot-tab";
+import { ParseNotice } from "#/routes/(platform)/logs/-components/parse-notice";
 import { ProcessesTab } from "#/routes/(platform)/logs/-components/processes-tab";
 import { ReportTab } from "#/routes/(platform)/logs/-components/report-tab";
+import { countLatestProcesses } from "#/routes/(platform)/logs/-components/table-summaries";
 import { TablesTab } from "#/routes/(platform)/logs/-components/tables-tab";
 import { UploadSection } from "#/routes/(platform)/logs/-components/upload-section";
+import { saveWordReport } from "#/routes/(platform)/logs/-components/word-report";
 
 const logGroupTabs = ["data", "processes", "chat", "report"] as const;
 type LogGroupTab = (typeof logGroupTabs)[number];
@@ -73,6 +91,7 @@ function LogGroupPage() {
 
   const [processes, setProcesses] = useState<LogProcess[]>([]);
   const [processesLoading, setProcessesLoading] = useState(false);
+  const [processesLoaded, setProcessesLoaded] = useState(false);
   const [processesError, setProcessesError] = useState<string | null>(null);
 
   const [files, setFiles] = useState<LogFile[]>([]);
@@ -87,7 +106,7 @@ function LogGroupPage() {
   const [renameName, setRenameName] = useState("");
   const [renameError, setRenameError] = useState<string | null>(null);
   const [isRenaming, setIsRenaming] = useState(false);
-  const [isDownloadingWorkbook, setIsDownloadingWorkbook] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
   const [retryingProcessIds, setRetryingProcessIds] = useState<Set<string>>(new Set());
 
   const fetchGroup = useCallback(async () => {
@@ -110,6 +129,7 @@ function LogGroupPage() {
     try {
       const data = await listLogProcesses(id);
       setProcesses(data);
+      setProcessesLoaded(true);
     } catch (error) {
       setProcessesError(error instanceof Error ? error.message : "Could not load the processes.");
     } finally {
@@ -279,6 +299,7 @@ function LogGroupPage() {
   }, [processes]);
 
   const hasTables = tables.length > 0;
+  const processCounts = useMemo(() => countLatestProcesses(processes), [processes]);
 
   const onTabChange = useCallback(
     (nextTab: string) => {
@@ -323,13 +344,30 @@ function LogGroupPage() {
   }, []);
 
   const onDownloadWorkbook = async () => {
-    setIsDownloadingWorkbook(true);
+    setIsDownloading(true);
     try {
       saveFile(await downloadWorkbookReport(id), "logdog_workbook.xlsx");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not download the workbook.");
     } finally {
-      setIsDownloadingWorkbook(false);
+      setIsDownloading(false);
+    }
+  };
+
+  const onDownloadWord = async () => {
+    setIsDownloading(true);
+    try {
+      const [report, stats] = await Promise.all([getLogReport(id), getGroupStats(id)]);
+      if (report === null) {
+        onTabChange("report");
+        toast.info("Generate the report first, then download it.");
+        return;
+      }
+      await saveWordReport(id, report, tables, stats);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not download the report.");
+    } finally {
+      setIsDownloading(false);
     }
   };
 
@@ -347,41 +385,50 @@ function LogGroupPage() {
       >
         {group !== null && (
           <>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  aria-label={"Download Workbook"}
-                  disabled={isDownloadingWorkbook}
-                  onClick={() => void onDownloadWorkbook()}
-                  size={"icon-sm"}
-                  variant={"ghost"}
-                >
-                  {isDownloadingWorkbook ? <Spinner /> : <DownloadIcon />}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Download Workbook</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button aria-label={"Rename Group"} onClick={openRenameDialog} size={"icon-sm"} variant={"ghost"}>
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <Button aria-label={"Download"} disabled={isDownloading} size={"icon-sm"} variant={"ghost"}>
+                      {isDownloading ? <Spinner /> : <DownloadIcon />}
+                    </Button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>Download</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent align={"end"} className={"w-56"}>
+                <DropdownMenuItem onClick={() => void onDownloadWorkbook()}>
+                  <FileSpreadsheetIcon />
+                  Excel Workbook
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!hasTables} onClick={() => void onDownloadWord()}>
+                  <FileTextIcon />
+                  Word Report
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <Button aria-label={"More Actions"} size={"icon-sm"} variant={"ghost"}>
+                      <EllipsisVerticalIcon />
+                    </Button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent>More Actions</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent align={"end"} className={"w-44"}>
+                <DropdownMenuItem onClick={openRenameDialog}>
                   <PencilIcon />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Rename Group</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  aria-label={"Delete Group"}
-                  onClick={() => setIsDeleteAlertOpen(true)}
-                  size={"icon-sm"}
-                  variant={"ghost"}
-                >
+                  Rename Group
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setIsDeleteAlertOpen(true)} variant={"destructive"}>
                   <Trash2Icon />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Delete Group</TooltipContent>
-            </Tooltip>
+                  Delete Group
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         )}
       </PageHeader>
@@ -427,12 +474,14 @@ function LogGroupPage() {
               <UploadSection
                 compact={hasTables}
                 logGroupId={id}
-                onNavigateToProcesses={() => onTabChange("processes")}
+                offerSample={processesLoaded && processes.length === 0}
                 onUploadSuccess={onUploadSuccess}
               />
 
-              <section className={"flex flex-col gap-3"}>
-                <h2 className={"text-sm font-semibold"}>Tables</h2>
+              <ParseNotice counts={processCounts} onShowProcesses={() => onTabChange("processes")} />
+
+              <section className={"flex flex-col gap-3 empty:hidden"}>
+                {(hasTables || !processesLoaded) && <h2 className={"text-sm font-semibold"}>Tables</h2>}
                 {filesError !== null && (
                   <Alert variant={"destructive"}>
                     <AlertTitle>Could Not Load File Details</AlertTitle>
@@ -444,7 +493,7 @@ function LogGroupPage() {
                     </AlertDescription>
                   </Alert>
                 )}
-                {processes.length === 0 && processesLoading ? (
+                {!processesLoaded && processesError === null ? (
                   <Skeleton className={"h-48 w-full"} />
                 ) : processes.length === 0 && processesError !== null ? (
                   <Alert variant={"destructive"}>
@@ -456,7 +505,7 @@ function LogGroupPage() {
                       </Button>
                     </AlertDescription>
                   </Alert>
-                ) : (
+                ) : hasTables ? (
                   <TablesTab
                     entryId={id}
                     files={files}
@@ -464,7 +513,9 @@ function LogGroupPage() {
                     onHighlightHandled={onTableHighlightHandled}
                     processes={processes}
                   />
-                )}
+                ) : processes.length > 0 && processCounts.active === 0 && processCounts.failed === 0 ? (
+                  <p className={"text-sm text-muted-foreground"}>No tables were found in the uploaded files.</p>
+                ) : null}
               </section>
             </TabsContent>
 
@@ -483,7 +534,12 @@ function LogGroupPage() {
             </TabsContent>
 
             <TabsContent className={"flex flex-col overflow-hidden"} value={"chat"}>
-              <ChatbotTab entryId={id} groupName={group?.name ?? "this log group"} tables={tables} />
+              <ChatbotTab
+                entryId={id}
+                groupName={group?.name ?? "this log group"}
+                onShowData={() => onTabChange("data")}
+                tables={processesLoaded ? tables : null}
+              />
             </TabsContent>
 
             <TabsContent className={"flex flex-col gap-6 overflow-y-auto p-4 md:p-6"} value={"report"}>

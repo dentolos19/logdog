@@ -162,3 +162,21 @@ function asString(value: unknown, fallback: string) {
 function asBoolean(value: unknown, fallback: boolean) {
   return typeof value === "boolean" ? value : fallback;
 }
+
+export type ProcessCounts = { active: number; failed: number };
+
+/** Counts the files by their newest run, so a file that was parsed again no longer counts as failed. */
+export function countLatestProcesses(processes: readonly LogProcess[]): ProcessCounts {
+  const latest = new Map<string, LogProcess>();
+  for (const process of processes) {
+    const key = process.file_id ?? process.id;
+    const known = latest.get(key);
+    if (known === undefined || process.created_at > known.created_at) latest.set(key, process);
+  }
+  const counts = { active: 0, failed: 0 };
+  for (const { status } of latest.values()) {
+    if (status === "queued" || status === "processing") counts.active += 1;
+    if (status === "failed") counts.failed += 1;
+  }
+  return counts;
+}

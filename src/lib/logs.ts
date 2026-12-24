@@ -153,6 +153,16 @@ export type TableSummaryResponse = {
   errors_or_anomalies: string[];
 };
 
+/** The content of a Word document, which the server lays out. */
+export type ReportDocument = {
+  title: string;
+  sections: {
+    heading: string;
+    content: string;
+    tables?: { title: string; columns: string[]; rows: (string | number)[][] }[];
+  }[];
+};
+
 export type ChatMessage = {
   id: string;
   role: string;
@@ -327,6 +337,18 @@ export async function getLogReport(entryId: string) {
 export async function downloadWorkbookReport(entryId: string) {
   const response = await $fetch(`/logs/${entryId}/workbook-report`, {
     method: "POST",
+  });
+  await assertOk(response);
+  return response.blob();
+}
+
+export async function downloadWordReport(entryId: string, document: ReportDocument) {
+  const response = await $fetch(`/logs/${entryId}/report`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(document),
   });
   await assertOk(response);
   return response.blob();

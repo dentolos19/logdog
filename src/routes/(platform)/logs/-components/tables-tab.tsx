@@ -1,11 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { format } from "date-fns";
-import { DatabaseZapIcon, DownloadIcon, FileTextIcon, InfoIcon } from "lucide-react";
+import { DownloadIcon, FileTextIcon, InfoIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "#/components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
 import { Spinner } from "#/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
@@ -110,48 +109,36 @@ export function TablesTab({ entryId, files, highlightRequest, onHighlightHandled
 
   return (
     <>
-      {tables.length === 0 ? (
-        <Empty className={"border"}>
-          <EmptyHeader>
-            <EmptyMedia variant={"icon"}>
-              <DatabaseZapIcon />
-            </EmptyMedia>
-            <EmptyTitle>No Tables Yet</EmptyTitle>
-            <EmptyDescription>Upload log files above. Their tables appear here once they are parsed.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <div className={"overflow-hidden rounded-md border"}>
-          {/* Small screens drop the columns and stack each file above its tables. */}
-          <Table className={"max-md:block"}>
-            <TableHeader className={"max-md:hidden"}>
-              <TableRow className={"hover:bg-transparent"}>
-                <TableHead className={"pl-4"}>Source File</TableHead>
-                <TableHead className={"pl-6"}>Table</TableHead>
-                <TableHead className={"text-right"}>Columns</TableHead>
-                <TableHead className={"text-right"}>Rows</TableHead>
-                <TableHead className={"pr-4"}>
-                  <span className={"sr-only"}>Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody className={"max-md:block"}>
-              {tableGroups.map((group) => (
-                <TableGroupRows
-                  entryId={entryId}
-                  group={group}
-                  highlightedTableIds={highlightedTableIds}
-                  isHighlighted={highlightedGroupId === group.id}
-                  key={group.id}
-                  onInfoClick={(table) => setSelectedTable(table)}
-                  setGroupElement={setGroupElement}
-                  setTableElement={setTableElement}
-                />
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
+      <div className={"overflow-hidden rounded-md border"}>
+        {/* Small screens drop the columns and stack each file above its tables. */}
+        <Table className={"max-md:block"}>
+          <TableHeader className={"max-md:hidden"}>
+            <TableRow className={"hover:bg-transparent"}>
+              <TableHead className={"pl-4"}>Source File</TableHead>
+              <TableHead className={"pl-6"}>Table</TableHead>
+              <TableHead className={"text-right"}>Columns</TableHead>
+              <TableHead className={"text-right"}>Rows</TableHead>
+              <TableHead className={"pr-4"}>
+                <span className={"sr-only"}>Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody className={"max-md:block"}>
+            {tableGroups.map((group) => (
+              <TableGroupRows
+                entryId={entryId}
+                group={group}
+                highlightedTableIds={highlightedTableIds}
+                isHighlighted={highlightedGroupId === group.id}
+                key={group.id}
+                onInfoClick={(table) => setSelectedTable(table)}
+                setGroupElement={setGroupElement}
+                setTableElement={setTableElement}
+              />
+            ))}
+          </TableBody>
+        </Table>
+      </div>
 
       {selectedTable !== null && <TableDetailsDialog onClose={() => setSelectedTable(null)} table={selectedTable} />}
     </>
