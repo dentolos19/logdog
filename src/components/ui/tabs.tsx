@@ -67,7 +67,7 @@ function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPr
   return (
     <TabsPrimitive.Content
       className={cn(
-        "flex-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+        "flex-1 animate-in text-sm duration-200 outline-none fade-in focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
         className,
       )}
       data-slot="tabs-content"

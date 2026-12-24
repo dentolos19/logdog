@@ -15,7 +15,7 @@ export function AuthShell({ title, description, footer, children }: AuthShellPro
   return (
     <main
       className={
-        "flex min-h-[calc(100dvh-var(--concept-notice-height))] flex-col items-center justify-center gap-6 px-4 py-8"
+        "flex min-h-[calc(100dvh-var(--concept-notice-height))] flex-col items-center justify-center gap-6 px-4 py-8 [view-transition-name:content]"
       }
     >
       <Link className={"rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"} to={"/"}>

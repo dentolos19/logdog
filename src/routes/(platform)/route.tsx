@@ -99,7 +99,11 @@ function PlatformInner() {
 
         {breadcrumbs.length > 0 && <h1 className={"sr-only"}>{breadcrumbs.at(-1)?.label}</h1>}
 
-        <ScrollArea className={"h-[calc(100dvh-3rem-var(--concept-notice-height))] w-full min-w-0 overflow-x-hidden"}>
+        <ScrollArea
+          className={
+            "h-[calc(100dvh-3rem-var(--concept-notice-height))] w-full min-w-0 overflow-x-hidden [view-transition-name:content]"
+          }
+        >
           <Outlet />
         </ScrollArea>
       </SidebarInset>
