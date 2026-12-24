@@ -46,6 +46,9 @@ Logdog uses a dark, high-contrast look: near-black surfaces, light gray text, an
 - Controls are at least 44px tall below the `md` breakpoint and on touch screens. The primitives in `src/components/ui` set this, so pages do not.
 - In data tables, set `meta.align` to `"right"` for columns of numbers. Log values, file names, and identifiers use `font-mono`, and counts use `tabular-nums`.
 - Log rows form one keyboard grid through the `gridLabel` prop of `DataTable`: a single Tab stop, with the arrow, Home, End, Page Up, and Page Down keys moving between cells and Enter opening one. Every header and cell of such a table holds one button.
+- The log group page has two header menus: Download for every export of the group, and More Actions for renaming and deleting. New group actions go into these, which leaves the title room on phones.
+- The Data tab reports files that are being parsed or failed with `ParseNotice`.
+- Toasts appear at the top, clear of the chat input.
 - On small screens, lists of files and tables stack instead of scrolling sideways. Only log rows scroll sideways, inside their frame.
 - Show AI severity with `SeverityBadge` and AI findings with `InsightList`. Status colors always come with a text label.
 - Under `prefers-reduced-motion`, [`src/styles.css`](src/styles.css) turns off animations and transitions, except for a slower spinner.

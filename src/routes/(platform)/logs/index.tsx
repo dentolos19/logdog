@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRightIcon, PlusIcon, ScrollTextIcon } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
@@ -23,15 +24,18 @@ import { PageHeader } from "#/routes/(platform)/-components/page-header";
 import { plural } from "#/routes/(platform)/logs/-components/table-summaries";
 
 export const Route = createFileRoute("/(platform)/logs/")({
+  // `create` opens the form for a new group.
+  validateSearch: z.object({ create: z.literal(true).optional().catch(undefined) }),
   head: () => ({ meta: [{ title: "Logs - Logdog" }] }),
   component: LogsPage,
 });
 
 function LogsPage() {
   const navigate = useNavigate();
+  const { create } = Route.useSearch();
   const [groups, setGroups] = useState<LogGroup[] | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [isDialogOpen, setIsDialogOpen] = useState(create === true);
   const [name, setName] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -87,6 +91,7 @@ function LogsPage() {
     setIsDialogOpen(open);
     setName("");
     setCreateError(null);
+    if (!open && create) void navigate({ replace: true, to: "/logs" });
   };
 
   return (

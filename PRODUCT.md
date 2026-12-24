@@ -13,12 +13,13 @@ Logdog turns raw log files into structured, queryable tables without format-spec
 
 ### Accounts
 
-- Users register and sign in with an email address and password. Sessions use access and refresh tokens in cookies that scripts cannot read, and refresh tokens are revoked on sign-out.
+- Users register and sign in with an email address and password. Sessions use access and refresh tokens in cookies that scripts cannot read, and refresh tokens are revoked on sign-out. When a session ends, the sign-in page says so and leads back to the page the user was on.
 - Every log group belongs to one user, and all data access is scoped to the owner.
 
 ### Log Groups and Uploads
 
 - Users organize uploads into log groups that they can create, rename, and delete.
+- A log group without files offers a sample log to try.
 - Users upload one or more files to a log group. Each upload is queued as a background process whose progress appears in the Processes tab.
 - Original files are kept in object storage and can be downloaded or deleted.
 
@@ -50,11 +51,12 @@ Chat SQL queries are read-only and may reference only tables belonging to the cu
 ### Reports
 
 - The Report tab generates an AI insight report with a summary, severity, top errors, a root cause hypothesis, a log sequence narrative, anomalies, and recommendations.
-- Users can download a workbook of the log group, with a summary sheet and one sheet for each table, up to 10,000 rows each. The server can also export the report as a Word document, but the app does not offer it yet.
+- Users can download a workbook of the log group, with a summary sheet and one sheet for each table, up to 10,000 rows each. Once the AI report exists, they can download it as a Word document that also lists the tables and their rows.
 
 ### Dashboard
 
 - The dashboard shows totals for log groups, files, and rows, process status counts, average parser confidence, and the distribution of file formats.
+- Until the first file is uploaded, it shows the steps to get started instead.
 - It lists the newest files and log groups, each with a link, and the files whose latest run failed, with the reason.
 
 ## Out of Scope

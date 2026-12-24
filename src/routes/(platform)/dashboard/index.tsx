@@ -1,13 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ScrollTextIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "#/components/ui/empty";
 import { Skeleton } from "#/components/ui/skeleton";
-import { type DashboardStats, getDashboardStats } from "#/lib/logs";
+import { type DashboardGroup, type DashboardStats, getDashboardStats } from "#/lib/logs";
 import { cn } from "#/lib/utils";
 import { PageHeader } from "#/routes/(platform)/-components/page-header";
 import { StatStrip } from "#/routes/(platform)/-components/stat-strip";
@@ -77,38 +76,24 @@ function DashboardPage() {
     <>
       <PageHeader breadcrumbs={[{ label: "Dashboard" }]} />
       <div className={"flex flex-1 flex-col gap-4 p-4 md:p-6"}>
-        <StatStrip
-          loading={loading}
-          stats={[
-            { label: "Log Groups", value: stats?.log_group_count ?? 0 },
-            { label: "Files", value: stats?.total_files ?? 0 },
-            { label: "Parsed Rows", value: stats?.total_rows ?? 0 },
-            {
-              label: "Avg. Confidence",
-              value: stats?.avg_parser_confidence != null ? `${Math.round(stats.avg_parser_confidence * 100)}%` : "—",
-            },
-          ]}
-        />
-
         {stats !== null && stats.total_files === 0 ? (
-          <Empty className={"flex-none border"}>
-            <EmptyHeader>
-              <EmptyMedia variant={"icon"}>
-                <ScrollTextIcon />
-              </EmptyMedia>
-              <EmptyTitle>No Files Yet</EmptyTitle>
-              <EmptyDescription>
-                Upload files to a log group to see their formats and parsing results here.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button asChild>
-                <Link to={"/logs"}>Go to Logs</Link>
-              </Button>
-            </EmptyContent>
-          </Empty>
+          <GettingStarted group={stats.recent_groups[0]} />
         ) : (
           <>
+            <StatStrip
+              loading={loading}
+              stats={[
+                { label: "Log Groups", value: stats?.log_group_count ?? 0 },
+                { label: "Files", value: stats?.total_files ?? 0 },
+                { label: "Parsed Rows", value: stats?.total_rows ?? 0 },
+                {
+                  label: "Avg. Confidence",
+                  value:
+                    stats?.avg_parser_confidence != null ? `${Math.round(stats.avg_parser_confidence * 100)}%` : "—",
+                },
+              ]}
+            />
+
             {stats !== null && stats.failed_files.length > 0 && (
               <DashboardList title={"Needs Attention"}>
                 <FailedFiles files={stats.failed_files} />
@@ -150,6 +135,57 @@ function DashboardPage() {
         )}
       </div>
     </>
+  );
+}
+
+const STEPS = [
+  { title: "Create a Log Group", description: "It keeps the files of one investigation together." },
+  { title: "Upload Log Files", description: "Logdog finds their fields and turns them into tables." },
+  { title: "Explore the Tables", description: "Search and filter the rows, ask the chat, or generate a report." },
+];
+
+/** What a new user sees until the first file is uploaded. `group` is the group they already created, if any. */
+function GettingStarted({ group }: { group?: DashboardGroup }) {
+  const current = group === undefined ? 0 : 1;
+
+  return (
+    <section className={"flex max-w-2xl flex-col items-start gap-8 py-4 md:py-10"}>
+      <h1 className={"text-3xl font-semibold tracking-tight text-balance md:text-4xl"}>
+        {group === undefined ? "Turn your first log into a table." : "Now add a log file."}
+      </h1>
+      <ol className={"flex w-full flex-col border-t"}>
+        {STEPS.map((step, index) => (
+          <li
+            aria-current={index === current ? "step" : undefined}
+            className={cn("flex gap-4 border-b py-4", index !== current && "text-muted-foreground")}
+            key={step.title}
+          >
+            <span className={cn("w-5 shrink-0 font-mono tabular-nums", index === current && "text-primary")}>
+              {index + 1}
+            </span>
+            <div className={"flex flex-col gap-0.5"}>
+              <h2 className={"font-medium"}>
+                {step.title}
+                {index < current && <span className={"font-normal"}> (Done)</span>}
+              </h2>
+              <p className={"text-sm text-muted-foreground"}>{step.description}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <Button asChild size={"lg"}>
+        {group === undefined ? (
+          <Link search={{ create: true }} to={"/logs"}>
+            <PlusIcon data-icon={"inline-start"} />
+            New Log Group
+          </Link>
+        ) : (
+          <Link className={"max-w-full"} params={{ id: group.id }} to={"/logs/$id"}>
+            <span className={"truncate"}>Open {group.name}</span>
+          </Link>
+        )}
+      </Button>
+    </section>
   );
 }
 
