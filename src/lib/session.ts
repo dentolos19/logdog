@@ -1,12 +1,12 @@
 // The browser's session. Both tokens stay in HttpOnly cookies, which scripts cannot read, so a script injected into a
 // page cannot take them elsewhere. Scripts only see the two markers, which hold no secret. See decision 0008.
 
-export const ACCESS_COOKIE = "logdog-access-token";
-export const REFRESH_COOKIE = "logdog-refresh-token";
+export const ACCESS_COOKIE = "logdog.accessToken";
+export const REFRESH_COOKIE = "logdog.refreshToken";
 /** Says that someone is signed in. Its value changes with every new pair of tokens. */
-export const SESSION_COOKIE = "logdog-session";
+export const SESSION_COOKIE = "logdog.session";
 /** Lasts a little shorter than the access token, so the app can renew it before a request that cannot retry. */
-export const FRESH_COOKIE = "logdog-fresh";
+export const FRESH_COOKIE = "logdog.fresh";
 
 export const ACCESS_MAX_AGE = 60 * 30;
 export const REFRESH_MAX_AGE = 60 * 60 * 24 * 7;

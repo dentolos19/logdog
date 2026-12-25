@@ -1,4 +1,4 @@
-import { FRESH_COOKIE, readCookie, REFRESH_COOKIE, SESSION_COOKIE } from "#/lib/session";
+import { FRESH_COOKIE, readCookie, SESSION_COOKIE } from "#/lib/session";
 
 type RegisterPayload = {
   email: string;
@@ -19,20 +19,15 @@ export type User = {
 
 const cookies = () => (typeof document === "undefined" ? "" : document.cookie);
 
-/** Whether this browser still holds tokens that scripts can read, as earlier releases wrote them. */
-export function hasReadableTokens() {
-  return readCookie(cookies(), REFRESH_COOKIE) !== null;
-}
-
 /** Changes whenever the session gets new tokens, and is `null` when nobody is signed in. */
 export function getSessionVersion() {
-  return readCookie(cookies(), SESSION_COOKIE) ?? readCookie(cookies(), REFRESH_COOKIE);
+  return readCookie(cookies(), SESSION_COOKIE);
 }
 
 /** Forgets the session in this browser. The tokens themselves are cleared by signing out. */
 export function clearSession() {
   if (typeof document === "undefined") return;
-  for (const name of [SESSION_COOKIE, FRESH_COOKIE, REFRESH_COOKIE]) {
+  for (const name of [SESSION_COOKIE, FRESH_COOKIE]) {
     document.cookie = `${name}=; path=/; max-age=0; SameSite=Strict`;
   }
 }

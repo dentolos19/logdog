@@ -20,4 +20,4 @@ The Worker sets both tokens as `HttpOnly`, `SameSite=Strict` cookies ([`session.
 
 - `/api/auth/login` and `/api/auth/refresh` no longer return tokens through the Worker.
 - Signing out needs the server, since only it can clear the cookies.
-- Sessions from earlier releases are moved to the new cookies on their next visit.
+- On December 25, 2026, the cookies were renamed to `logdog.<camelCaseName>`, so everyone signed in again once.

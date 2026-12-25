@@ -1,17 +1,7 @@
 import { createContext, type ReactNode, startTransition, useCallback, useContext, useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  getMe,
-  getSessionVersion,
-  hasReadableTokens,
-  login,
-  logout,
-  onSessionEnd,
-  refreshTokens,
-  register,
-  type User,
-} from "#/lib/auth";
+import { getMe, getSessionVersion, login, logout, onSessionEnd, refreshTokens, register, type User } from "#/lib/auth";
 
 /** Why nobody is signed in, when someone was. */
 type SessionEnd = "expired" | "signed-out";
@@ -66,12 +56,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const restore = async () => {
-      // Without a session the answer is known, so a visitor's page does not ask the server. Tokens that scripts can
-      // still read are replaced with hidden ones right away.
+      // Without a session the answer is known, so a visitor's page does not ask the server.
       const hadSession = getSessionVersion() !== null;
-      const me = !hadSession
-        ? null
-        : ((hasReadableTokens() ? null : await fetchCurrentUser()) ?? (await refreshSession()));
+      const me = hadSession ? ((await fetchCurrentUser()) ?? (await refreshSession())) : null;
       // The page below can still be hydrating. A transition waits for it, while a direct update would not match the
       // server's HTML and make React render the page again.
       startTransition(() => {

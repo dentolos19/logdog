@@ -45,7 +45,7 @@ class CookieJar {
 /** A signed-in browser. Scripts see only the markers; the tokens are in cookies they cannot read. */
 function browser(locks?: object) {
   const jar = new CookieJar();
-  jar.cookie = "logdog-session=old";
+  jar.cookie = "logdog.session=old";
   Object.defineProperty(globalThis, "document", { configurable: true, value: jar });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks } });
   return jar;
@@ -65,8 +65,8 @@ function serve(handler: (path: string) => Response | Promise<Response>) {
 
 /** The answer to a successful refresh, whose cookies the browser stores before the script sees it. */
 function successfulRefresh(jar: CookieJar) {
-  jar.cookie = "logdog-session=new";
-  jar.cookie = "logdog-fresh=1";
+  jar.cookie = "logdog.session=new";
+  jar.cookie = "logdog.fresh=1";
   return Response.json({ message: "Signed in." });
 }
 
@@ -167,7 +167,7 @@ test("an unauthorized request does not refresh a session another tab already ren
   const paths = serve(() => {
     requests += 1;
     if (requests > 1) return new Response("ok");
-    jar.cookie = "logdog-session=new";
+    jar.cookie = "logdog.session=new";
     return new Response("expired", { status: 401 });
   });
   expect((await $fetch("/logs")).status).toBe(200);
@@ -176,7 +176,7 @@ test("an unauthorized request does not refresh a session another tab already ren
 
 test("a visitor's unauthorized request is not retried", async () => {
   const jar = browser();
-  jar.cookie = "logdog-session=; max-age=0";
+  jar.cookie = "logdog.session=; max-age=0";
   const paths = serve(() => new Response("missing", { status: 401 }));
   expect((await $fetch("/logs")).status).toBe(401);
   expect(paths).toEqual(["/api/logs"]);
@@ -214,13 +214,6 @@ test("an expiring access token is renewed ahead of a chat request", async () => 
   await ensureFreshSession();
   await ensureFreshSession();
   expect(paths).toEqual(["/api/auth/refresh"]);
-});
-
-test("tokens written by an earlier release still count as a session", async () => {
-  const jar = browser();
-  jar.cookie = "logdog-session=; max-age=0";
-  jar.cookie = "logdog-refresh-token=readable";
-  expect(getSessionVersion()).toBe("readable");
 });
 
 test("the app hears about a session the server no longer accepts, and stops listening", async () => {

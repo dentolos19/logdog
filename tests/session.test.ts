@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { readCookie } from "#/lib/session";
 import { isCrossOrigin, sessionResponse, withSession } from "#/lib/session.server";
 
-const COOKIES = "logdog-access-token=access; logdog-refresh-token=refresh";
+const COOKIES = "logdog.accessToken=access; logdog.refreshToken=refresh";
 
 function request(path: string, init: { method?: string; headers?: Record<string, string>; secure?: boolean } = {}) {
   const origin = init.secure === false ? "http://localhost:3000" : "https://logdog.test";
@@ -74,14 +74,14 @@ test("sign-in and refresh put the tokens in cookies scripts cannot read and leav
     expect(body).not.toContain("d.e.f");
 
     const cookies = response.headers.getSetCookie();
-    const access = cookies.find((cookie) => cookie.startsWith("logdog-access-token=a.b.c"));
-    const refresh = cookies.find((cookie) => cookie.startsWith("logdog-refresh-token=d.e.f"));
+    const access = cookies.find((cookie) => cookie.startsWith("logdog.accessToken=a.b.c"));
+    const refresh = cookies.find((cookie) => cookie.startsWith("logdog.refreshToken=d.e.f"));
     for (const cookie of [access, refresh]) {
       expect(cookie).toContain("HttpOnly");
       expect(cookie).toContain("Secure");
       expect(cookie).toContain("SameSite=Strict");
     }
-    const session = cookies.find((cookie) => cookie.startsWith("logdog-session="));
+    const session = cookies.find((cookie) => cookie.startsWith("logdog.session="));
     expect(session).not.toContain("HttpOnly");
     expect(session).not.toContain("a.b.c");
   }
@@ -109,6 +109,6 @@ test("sign-out clears every cookie, even when the server failed", async () => {
 });
 
 test("a cookie value that cannot be decoded is ignored", () => {
-  expect(readCookie("logdog-access-token=%E0%A4%A", "logdog-access-token")).toBeNull();
-  expect(readCookie("a=1; logdog-session=two", "logdog-session")).toBe("two");
+  expect(readCookie("logdog.accessToken=%E0%A4%A", "logdog.accessToken")).toBeNull();
+  expect(readCookie("a=1; logdog.session=two", "logdog.session")).toBe("two");
 });
