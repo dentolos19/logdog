@@ -64,7 +64,7 @@ export const App = Cloudflare.Website.Vite(
     const url = production ? `https://${domain}` : Cloudflare.Worker.URL;
     // Only production has a real widget, since it needs a known hostname; every other stage uses the test keys.
     const turnstile = production
-      ? yield* Cloudflare.Turnstile.Widget("Turnstile", { name: name("turnstile"), domains: [domain], mode: "managed" })
+      ? yield* Cloudflare.Turnstile.Widget("Turnstile", { name: name(), domains: [domain], mode: "managed" })
       : undefined;
     return {
       name: name(),
