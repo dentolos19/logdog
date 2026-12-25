@@ -25,10 +25,9 @@ const turnstileTestSiteKey = "1x00000000000000000000AA";
 const turnstileTestSecret = "1x0000000000000000000000000000000AA";
 
 /**
- * Derives every resource name from `workerName`: the app Worker is `logdog-app`, the container `logdog-backend`, and
- * the database and bucket `logdog`. Every stage other than production appends its own name, so `logdog-backend` becomes
- * `logdog-backend-staging`. Names only allow lowercase letters, digits, and hyphens, so `dev_dennise` becomes
- * `dev-dennise`.
+ * Derives every resource name from `workerName`: the app Worker, database, and bucket are `logdog`, and the container
+ * `logdog-backend`. Every other stage appends its own name, so `logdog` becomes `logdog-staging`. Names only allow
+ * lowercase letters, digits, and hyphens, so `dev_dennise` becomes `dev-dennise`.
  */
 const names = Effect.gen(function* () {
   const { stage } = yield* Stack;
@@ -68,7 +67,7 @@ export const App = Cloudflare.Website.Vite(
       ? yield* Cloudflare.Turnstile.Widget("Turnstile", { domains: [domain], mode: "managed" })
       : undefined;
     return {
-      name: name("app"),
+      name: name(),
       main: "./src/server.ts",
       compatibility: { date: "2026-10-01", flags: ["nodejs_compat"] },
       // Production is served only on its custom domain; other stages use their workers.dev URL.

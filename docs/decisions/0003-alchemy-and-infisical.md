@@ -31,3 +31,4 @@ The workflow keeps the GitHub `Production` environment and its push trigger on `
 - Losing `ALCHEMY_PASSWORD` loses access to the secrets stored in state.
 - The secrets and variables in the GitHub `Production` environment became unused at the cutover and were removed.
 - With the old Worker deleted, rolling back means redeploying the Neon release from Git, and requests made after the cutover exist only in D1 and R2.
+- On December 25, 2026, the production Worker was renamed in place from `logdog-app` to `logdog`, because the app's main resources share its plain name. Cloudflare kept the Worker's ID, domains, and data. Mentions of `logdog-app` in earlier text use the old name.
