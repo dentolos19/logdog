@@ -120,7 +120,7 @@ export const App = Cloudflare.Website.Vite(
       },
     };
   }),
-);
+).pipe(protectProduction);
 
 export type AppEnv = Cloudflare.InferEnv<typeof App>;
 

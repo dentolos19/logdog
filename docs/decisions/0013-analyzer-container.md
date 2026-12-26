@@ -21,5 +21,5 @@ Alchemy cannot rename a container application, and Cloudflare allows one applica
 
 ## Consequences
 
-- Requests always have a container to reach during the switch. A parse that is still running when `Server` is removed is marked as failed and can be run again.
+- Requests always have a container to reach during the switch. A parse that runs during the switch can be marked as failed, as with any deployment that changes the image, and can be run again.
 - This replaces the container names in decisions [0002](0002-single-project.md), [0003](0003-alchemy-and-infisical.md), and [0010](0010-python-backend-folder.md).
