@@ -3,7 +3,7 @@ import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { secureResponse } from "#/lib/http.server";
 
 export { ContainerProxy } from "@cloudflare/containers";
-export { DataBridge, Server } from "#/lib/container.server";
+export { Analyzer, DataBridge, Server } from "#/lib/container.server";
 export { Megabase } from "#/lib/megabase.server";
 
 export default createServerEntry({

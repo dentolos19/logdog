@@ -17,7 +17,7 @@ Production's database, bucket, and Worker, which holds the Durable Objects, are 
 - Set `ALCHEMY_PASSWORD`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN` in the shell. The token needs access to Workers Scripts, Durable Objects, Containers, D1, R2, Turnstile, and the zone's Workers routes.
 - `ALCHEMY_PASSWORD` encrypts the secrets in the deployment state. Losing it loses them. The state is in the `denizen-state` Worker, which every project shares.
 - App secrets are in the `logdog` Infisical project: `prod` for production and `dev` for every other stage. Connect once with `bunx alchemy profile edit --add Infisical`, or export an `INFISICAL_TOKEN`.
-- Add a new secret to the Worker's `env`, to both Infisical environments, and to `SERVER_KEYS` in [`container.server.ts`](../../src/lib/container.server.ts) when the Python server reads it. Derive a value that follows from the stage in `alchemy.run.ts` instead. See [0006](../decisions/0006-derive-openrouter-attribution.md).
+- Add a new secret to the Worker's `env`, to both Infisical environments, and to `ANALYZER_KEYS` in [`container.server.ts`](../../src/lib/container.server.ts) when the Python server reads it. Derive a value that follows from the stage in `alchemy.run.ts` instead. See [0006](../decisions/0006-derive-openrouter-attribution.md).
 
 ## Drift
 

@@ -8,7 +8,7 @@ import { sessionResponse, withSession } from "#/lib/session.server";
 
 const PORT = 3001;
 // The Worker's secrets and the settings `alchemy.run.ts` derives from the stage, passed on to the server.
-const SERVER_KEYS = [
+const ANALYZER_KEYS = [
   "OPENROUTER_API_KEY",
   "OPENROUTER_MODEL",
   "OPENROUTER_REFERER",
@@ -16,11 +16,11 @@ const SERVER_KEYS = [
   "SECRET_KEY",
 ] as const;
 
-// A narrow environment keeps the Server class out of the `Cloudflare.Env` type it is part of.
-type ServerEnv = BridgeEnv & Record<(typeof SERVER_KEYS)[number], string>;
+// A narrow environment keeps the Analyzer class out of the `Cloudflare.Env` type it is part of.
+type AnalyzerEnv = BridgeEnv & Record<(typeof ANALYZER_KEYS)[number], string>;
 
-/** The Python API server, one container behind the `SERVER` Durable Object namespace. */
-export class Server extends Container<ServerEnv> {
+/** The Python API server, one container behind the `ANALYZER` Durable Object namespace. */
+export class Analyzer extends Container<AnalyzerEnv> {
   // The container reaches its data through `DataBridge`. It is registered here instead of with `outboundByHost`, whose
   // handlers live in module state that the library's proxy entrypoint cannot see under `alchemy dev`.
   override async onStart() {
@@ -31,10 +31,13 @@ export class Server extends Container<ServerEnv> {
   defaultPort = PORT;
   sleepAfter = "10m";
   envVars: Record<string, string> = {
-    ...Object.fromEntries(SERVER_KEYS.map((key) => [key, this.env[key]])),
+    ...Object.fromEntries(ANALYZER_KEYS.map((key) => [key, this.env[key]])),
     LOGDOG_DATA_URL: `http://${DATA_HOST}`,
   };
 }
+
+/** The former class, removed by the next deployment. See decision 0013. */
+export class Server extends Analyzer {}
 
 /** Serves the container's data requests with this Worker's bindings (decision 0004). */
 export class DataBridge extends WorkerEntrypoint<BridgeEnv> {
@@ -61,7 +64,7 @@ export async function forward({ request }: { request: Request }) {
   const forwarded = new Request(url, { method: request.method, headers, body: session.body });
   const rejected = await protectRequest(forwarded, path, env);
   if (rejected) return rejected;
-  const server = getContainer(env.SERVER as DurableObjectNamespace<Server>, "singleton");
+  const server = getContainer(env.ANALYZER as DurableObjectNamespace<Analyzer>, "singleton");
   // A server that cannot be reached must not keep this browser signed in.
   const response = await server.fetch(forwarded).catch((error: unknown) => {
     if (path !== "/auth/logout") throw error;

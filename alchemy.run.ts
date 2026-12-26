@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 
-import type { Server } from "./src/lib/container.server.ts";
+import type { Analyzer, Server } from "./src/lib/container.server.ts";
 import type { Megabase } from "./src/lib/megabase.server.ts";
 
 const workerName = "logdog";
@@ -26,7 +26,7 @@ const turnstileTestSecret = "1x0000000000000000000000000000000AA";
 
 /**
  * Derives every resource name from `workerName`: the app Worker, database, and bucket are `logdog`, and the container
- * `logdog-backend`. Every other stage appends its own name, so `logdog` becomes `logdog-staging`. Names only allow
+ * `logdog-analyzer`. Every other stage appends its own name, so `logdog` becomes `logdog-staging`. Names only allow
  * lowercase letters, digits, and hyphens, so `dev_dennise` becomes `dev-dennise`.
  */
 const names = Effect.gen(function* () {
@@ -109,6 +109,15 @@ export const App = Cloudflare.Website.Vite(
         MEGABASE: Cloudflare.DurableObject<Megabase>("Megabase", { className: "Megabase" }),
         BUCKET: yield* Bucket,
         // The whole Python API runs in one container instance. See decision 0002.
+        ANALYZER: Cloudflare.Container<Analyzer>("Analyzer", {
+          name: name("analyzer"),
+          className: "Analyzer",
+          context: import.meta.dirname,
+          dockerfile: "./src/backend/Dockerfile",
+          instanceType: "standard-1",
+          maxInstances: 1,
+        }),
+        // The former container, removed by the next deployment. See decision 0013.
         SERVER: Cloudflare.Container<Server>("Server", {
           name: name("backend"),
           className: "Server",
@@ -120,7 +129,7 @@ export const App = Cloudflare.Website.Vite(
       },
     };
   }),
-).pipe(protectProduction);
+);
 
 export type AppEnv = Cloudflare.InferEnv<typeof App>;
 
