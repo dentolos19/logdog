@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 
-import type { Analyzer, Server } from "./src/lib/container.server.ts";
+import type { Analyzer } from "./src/lib/container.server.ts";
 import type { Megabase } from "./src/lib/megabase.server.ts";
 
 const workerName = "logdog";
@@ -112,15 +112,6 @@ export const App = Cloudflare.Website.Vite(
         ANALYZER: Cloudflare.Container<Analyzer>("Analyzer", {
           name: name("analyzer"),
           className: "Analyzer",
-          context: import.meta.dirname,
-          dockerfile: "./src/backend/Dockerfile",
-          instanceType: "standard-1",
-          maxInstances: 1,
-        }),
-        // The former container, removed by the next deployment. See decision 0013.
-        SERVER: Cloudflare.Container<Server>("Server", {
-          name: name("backend"),
-          className: "Server",
           context: import.meta.dirname,
           dockerfile: "./src/backend/Dockerfile",
           instanceType: "standard-1",

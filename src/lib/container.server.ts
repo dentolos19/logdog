@@ -36,9 +36,6 @@ export class Analyzer extends Container<AnalyzerEnv> {
   };
 }
 
-/** The former class, removed by the next deployment. See decision 0013. */
-export class Server extends Analyzer {}
-
 /** Serves the container's data requests with this Worker's bindings (decision 0004). */
 export class DataBridge extends WorkerEntrypoint<BridgeEnv> {
   override fetch(request: Request) {
