@@ -6,9 +6,7 @@ environment := ""
 dotenv_file := if environment == "" { ".env" } else { ".env." + environment }
 stage := if environment == "" { "production" } else { environment }
 
-setup: install
-
-install:
+setup:
     bun install --frozen-lockfile
     uv sync --frozen
     bun x tsr generate
@@ -44,10 +42,10 @@ secure:
 plan *args:
     bun x alchemy plan --stage {{ quote(stage) }} {{ args }}
 
-drift *args: install
+drift *args: setup
     bun x alchemy drift --stage {{ quote(stage) }} --no-input {{ args }}
 
-deploy *args: install
+deploy *args: setup
     bun x alchemy deploy --stage {{ quote(stage) }} {{ args }}
 
 destroy *args:
