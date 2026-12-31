@@ -11,7 +11,7 @@ Write documentation for the next agent or engineer. Keep each file short, factua
 
 ## Root Files
 
-- [`README.md`](../README.md): The public overview for humans. It links to the other documents instead of repeating them, and its Setup section is the canonical quick start.
+- [`README.md`](../README.md): The public overview for humans. It links to the other documents instead of repeating them, and its Development section is the canonical quick start.
 - [`AGENTS.md`](../AGENTS.md): The index. It holds general instructions, commands, and links to the other documents. It is read first, so keep it brief. If `CLAUDE.md` is needed, it contains only `@AGENTS.md`.
 - [`PRODUCT.md`](../PRODUCT.md): What is being built and why. It covers the purpose, users, core features, and scope, including what is out of scope.
 - [`DESIGN.md`](../DESIGN.md): How it should look and feel. It covers the design system, tokens, components, and UI framework rules.
@@ -35,6 +35,8 @@ Use these exact top-level headings:
 ```text
 docs/
 |-- README.md
+|-- banner.png
+|-- demo.png
 |-- decisions/
 |   `-- 0001-<title>.md
 |-- guides/
@@ -44,8 +46,10 @@ docs/
 ```
 
 - `README.md`: These guidelines. Keep them in sync when the project's conventions change.
+- `banner.png`: The banner at the top of the main `README.md`.
+- `demo.png`: The screenshot in the main `README.md`. It can also be a video, `demo.mp4`.
 - `decisions/`: Architecture decision records. One decision per file, numbered in order with kebab-case titles.
-- `guides/`: How-to documents for recurring tasks, such as setup, deployment, and runbooks. Title each with a Title Case `#` heading, and do not repeat the Setup section of `README.md`.
+- `guides/`: How-to documents for recurring tasks, such as setup, deployment, and runbooks. Title each with a Title Case `#` heading, and do not repeat the Development section of `README.md`.
 - `plans/`: Specs and plans for work in progress. Delete when the work lands; record any lasting choice as a decision.
 
 ## Decisions

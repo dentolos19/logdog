@@ -4,6 +4,16 @@
 
 The Python server runs only from its image. After changing Python code or [`pyproject.toml`](../../pyproject.toml), restart `just start` to rebuild it; hot reload keeps the old image running.
 
+## Secrets
+
+Connect Alchemy to Infisical once.
+
+```sh
+bunx alchemy profile edit --add Infisical
+```
+
+Without Infisical access, copy [`.env.template`](../../.env.template) to `.env` and fill in your own keys, or ask the owner for them.
+
 ## Databases
 
 The `DATABASE` D1 database holds accounts, log groups, files, processes, and chats. `MEGABASE` holds the parsed tables in one Durable Object per log group, so chat queries can never reach accounts or another group. The server creates the tables, and a registry of them, at runtime. See [0012](../decisions/0012-one-megabase-per-log-group.md).
