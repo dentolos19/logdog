@@ -70,7 +70,8 @@ export const App = Cloudflare.Website.Vite(
     return {
       name: name(),
       main: "./src/server.ts",
-      compatibility: { date: "2026-10-01", flags: ["nodejs_compat"] },
+      // The signal tells the container when a visitor has left. See decision 0014.
+      compatibility: { date: "2026-10-01", flags: ["enable_request_signal", "nodejs_compat"] },
       // Production is served only on its custom domain; other stages use their workers.dev URL.
       domain: production ? domain : undefined,
       workersDev: !production,

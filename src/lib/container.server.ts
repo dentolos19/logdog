@@ -3,7 +3,7 @@ import { env, WorkerEntrypoint } from "cloudflare:workers";
 
 import { type BridgeEnv, DATA_HOST, serveBindings } from "#/lib/data-bridge.server";
 import { logError } from "#/lib/http.server";
-import { decodePath, limitBody, protectRequest } from "#/lib/protection.server";
+import { decodePath, isServerPath, limitBody, protectRequest } from "#/lib/protection.server";
 import { sessionResponse, withSession } from "#/lib/session.server";
 
 const PORT = 3001;
@@ -34,6 +34,15 @@ export class Analyzer extends Container<AnalyzerEnv> {
     ...Object.fromEntries(ANALYZER_KEYS.map((key) => [key, this.env[key]])),
     LOGDOG_DATA_URL: `http://${DATA_HOST}`,
   };
+
+  // The library counts a request as active until its response is read, so one visitor who left during a start would keep
+  // the container awake for good. See decision 0014.
+  override async fetch(request: Request) {
+    // Requests share one start, so the library must not see this signal and cancel the start for the others.
+    const response = await super.fetch(new Request(request, { signal: null }));
+    if (request.signal.aborted) await response.body?.cancel();
+    return response;
+  }
 }
 
 /** Serves the container's data requests with this Worker's bindings (decision 0004). */
@@ -49,6 +58,8 @@ export async function forward({ request }: { request: Request }) {
   url.pathname = url.pathname.replace(/^\/api/, "") || "/";
   const path = decodePath(url.pathname);
   if (path === undefined) return Response.json({ detail: "The address is not valid." }, { status: 400 });
+  // Bots probe addresses that do not exist, and each one would wake the container.
+  if (!isServerPath(path)) return Response.json({ detail: "Not Found" }, { status: 404 });
   const limited = limitBody(request, path);
   if (limited instanceof Response) return limited;
   const headers = new Headers(request.headers);

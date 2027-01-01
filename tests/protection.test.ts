@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   accessTokenUser,
   decodePath,
+  isServerPath,
   limitBody,
   limitChat,
   type ProtectionEnv,
@@ -179,6 +180,18 @@ test("paths are checked as the server decodes them", () => {
   expect(decodePath("/logs/a/ch%61t")).toBe("/logs/a/chat");
   expect(decodePath("/auth/login%0A")).toBeUndefined();
   expect(decodePath("/auth/%zz")).toBeUndefined();
+});
+
+test("only the server's own routes reach it", async () => {
+  // Each router names its prefix, and each route its path, so a new route that the Worker would reject fails here.
+  for (const name of ["auth", "logs", "stats"]) {
+    const source = await Bun.file(`src/backend/routes/${name}.py`).text();
+    const routes = [...source.matchAll(/@router\.\w+\(\s*"([^"]*)"/g)].map(([, path]) => `/${name}${path}`);
+    expect(routes).not.toBeEmpty();
+    expect(routes.filter((path) => !isServerPath(path))).toEqual([]);
+  }
+  const probes = ["/", "/.env", "/config", "/stripe/config", "/swagger.json", "/v1", "/auth/session", "/logsx"];
+  expect(probes.filter(isServerPath)).toEqual([]);
 });
 
 test("bodies are bounded with and without a declared length", async () => {

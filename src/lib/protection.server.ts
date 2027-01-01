@@ -16,6 +16,8 @@ const AI_PATH = /^\/logs\/[^/]+\/(chat|insights|tables\/[^/]+\/summarize)$/;
 /** Every route that starts parse jobs, which also call the AI model. */
 const PARSE_PATH = /^\/logs\/[^/]+\/(files\/upload|processes)$/;
 const QUERY_PATH = /^\/logs\/[^/]+\/query$/;
+/** Every route in `src/backend/routes`. */
+const SERVER_PATH = /^\/(auth\/(login|logout|me|refresh|register)|logs(\/.+)?|stats)\/?$/;
 
 export type ProtectionEnv = {
   SIGN_IN_LIMIT: Limiter;
@@ -67,6 +69,9 @@ export function decodePath(pathname: string) {
     return undefined;
   }
 }
+
+/** Whether the server could have this route. The path is decoded and has no `/api` prefix. */
+export const isServerPath = (path: string) => SERVER_PATH.test(path);
 
 /**
  * Bounds the size of a request body before the server buffers it. Returns the body to forward, which fails when a body
