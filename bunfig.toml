@@ -1,3 +1,5 @@
+env = false
+
 [fmt]
 sortImports = true
 sortPackageJson = true

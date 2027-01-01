@@ -7,6 +7,7 @@ import * as Secrets from "alchemy/Secrets";
 import { Stack } from "alchemy/Stack";
 import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
 import * as Config from "effect/Config";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -128,20 +129,26 @@ export default Alchemy.Stack(
   "Logdog",
   {
     providers: Cloudflare.providers(),
-    // The app's secrets come from Infisical: `prod` for production and `dev` for every other stage. Other stages
-    // use a local `.env` instead when one exists, so someone without Infisical access can still run the app;
-    // production never reads it. The shell comes first, so it only fills in what the source lacks, such as the
-    // deployment credentials.
-    secrets: ({ stage }) =>
-      stage !== productionStage && existsSync(".env")
-        ? [Secrets.ProcessEnv(), Secrets.DotEnv()]
-        : [
-            Secrets.ProcessEnv(),
-            Infisical.Secrets({
-              project: infisicalProject,
-              environment: stage === productionStage ? "prod" : "dev",
-            }),
-          ],
+    // The app's secrets come from Infisical: `prod` for production and `dev` for every other stage. Outside production,
+    // a local `.env` overrides the values it lists, and replaces Infisical for someone without access to it. The shell
+    // comes first, so it only fills in what the sources lack, such as the deployment credentials.
+    secrets: ({ stage }) => {
+      const infisical = Infisical.Secrets({
+        project: infisicalProject,
+        environment: stage === productionStage ? "prod" : "dev",
+      });
+      if (stage === productionStage || !existsSync(".env")) return [Secrets.ProcessEnv(), infisical];
+      const optional = infisical.layer.pipe(
+        Layer.catch((error) =>
+          ConfigProvider.layerAdd(
+            Effect.logWarning(`${error instanceof Error ? error.message : String(error)} Using only \`.env\`.`).pipe(
+              Effect.as(ConfigProvider.fromEnv({ env: {} })),
+            ),
+          ),
+        ),
+      );
+      return [Secrets.ProcessEnv(), optional, Secrets.DotEnv()];
+    },
     // `alchemy dev` keeps its state on this machine; deployed stages use the store that every project
     // shares, which the Denizen repository provisions, with secrets in state encrypted by `ALCHEMY_PASSWORD`.
     state:

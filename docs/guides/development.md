@@ -1,6 +1,6 @@
 # Local Development
 
-`just start` runs the Worker, D1, the Durable Objects, R2, and the server container on this machine and creates nothing in Cloudflare. It reads secrets from Infisical's `dev` environment, or from `.env` when one exists. [`.env.template`](../../.env.template) lists them. Delete `.alchemy/` to start again with empty databases.
+`just start` runs the Worker, D1, the Durable Objects, R2, and the server container on this machine and creates nothing in Cloudflare. It reads secrets from Infisical's `dev` environment. A local `.env` overrides the values it lists. [`.env.template`](../../.env.template) lists them. Delete `.alchemy/` to start again with empty databases.
 
 The Python server runs only from its image. After changing Python code or [`pyproject.toml`](../../pyproject.toml), restart `just start` to rebuild it; hot reload keeps the old image running.
 
@@ -12,7 +12,7 @@ Connect Alchemy to Infisical once.
 bunx alchemy profile edit --add Infisical
 ```
 
-Without Infisical access, copy [`.env.template`](../../.env.template) to `.env` and fill in your own keys, or ask the owner for them.
+To try another value, set only that one in `.env`. Without Infisical access, copy [`.env.template`](../../.env.template) to `.env` and fill in your own keys, or ask the owner for them. Production never reads `.env`.
 
 ## Databases
 
